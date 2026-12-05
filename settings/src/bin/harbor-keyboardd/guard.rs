@@ -59,6 +59,15 @@ impl Watch {
         }
     }
 
+    /// Keys the kernel already holds down when we start watching: count them
+    /// as pressed now. Without this a key stuck before the service started
+    /// (no press event seen) is never found.
+    pub fn seed(&mut self, kernel_held: &[u16], now: Instant) {
+        for &code in kernel_held {
+            self.down_since.entry(code).or_insert(now);
+        }
+    }
+
     /// The hardware sent something (the i8042 interrupt counter moved).
     pub fn activity(&mut self, now: Instant) {
         self.last_activity = Some(now);
@@ -144,6 +153,13 @@ mod tests {
         assert_eq!(w.stuck_key(t, LIMIT_LAPTOP, &[], &[]), None);
         // Already disabled: ignored.
         assert_eq!(w.stuck_key(t, LIMIT_LAPTOP, &[SHIFT], &[SHIFT]), None);
+
+        // Held before we started: no press event, found through seed().
+        let t0 = Instant::now();
+        let mut s = Watch::default();
+        s.seed(&[SHIFT], t0);
+        assert_eq!(s.stuck_key(t0 + LIMIT_LAPTOP, LIMIT_LAPTOP, &[SHIFT], &[]), Some(SHIFT));
+        assert_eq!(s.stuck_key(t0 + LIMIT_LAPTOP, LIMIT_LAPTOP, &[], &[]), None);
     }
 
     #[test]

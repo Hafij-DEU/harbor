@@ -72,7 +72,14 @@ struct Board {
     /// Keys disabled after sticking, until the service restarts.
     disabled: HashSet<u16>,
     watch: guard::Watch,
+    /// When a wanted grab first had to wait for held keys to go up.
+    grab_wait: Option<Instant>,
 }
+
+/// How long a grab waits for held keys to go up. A key held longer than this
+/// is most likely stuck (often since before the service started), and
+/// waiting for it would keep remaps off for good.
+const GRAB_WAIT: Duration = Duration::from_secs(3);
 
 struct Service {
     config: Config,
@@ -236,6 +243,10 @@ impl Service {
                 kb.id,
                 path.display()
             );
+            // Keys already down (pressed before we started, or stuck): the
+            // guard counts them as pressed now, so a stuck one is still found.
+            let mut watch = guard::Watch::default();
+            watch.seed(&evdev::held_keys(&dev.file), Instant::now());
             self.boards.insert(
                 id,
                 Board {
@@ -246,7 +257,8 @@ impl Service {
                     off: false,
                     kept_on: false,
                     disabled: HashSet::new(),
-                    watch: guard::Watch::default(),
+                    watch,
+                    grab_wait: None,
                 },
             );
             added = true;
@@ -317,10 +329,20 @@ impl Service {
             let has_rules = rules.iter().any(|r| r.on.matches(&b.kb.id, b.kb.bus));
             let want = !b.off && (has_rules || !b.disabled.is_empty());
             if want && !b.grabbed {
-                // Taking a keyboard mid-press would leave that key down for the desktop.
+                // Taking a keyboard mid-press would leave that key down for the
+                // desktop, so wait for keys to go up, but not for ever: a stuck
+                // key would keep remaps off until reboot.
                 if !evdev::held_keys(&b.dev.file).is_empty() {
-                    continue;
+                    let since = *b.grab_wait.get_or_insert_with(Instant::now);
+                    if since.elapsed() < GRAB_WAIT {
+                        continue;
+                    }
+                    eprintln!(
+                        "harbor-keyboardd: {} has a key held down; taking it anyway for remaps",
+                        b.kb.name
+                    );
                 }
+                b.grab_wait = None;
                 if self.remapper.is_none() {
                     match evdev::VirtualKeyboard::create() {
                         Ok(out) => self.remapper = Some(remap::Remapper::new(out, rules.clone())),
