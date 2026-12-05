@@ -72,6 +72,10 @@ enum Msg {
 /// Lower is sooner. Every key of a grabbed keyboard waits for this service,
 /// so it must not lag behind builds or other busy programs.
 const NICE: libc::c_int = -10;
+/// Lost key releases are looked for this often. A key must look lost in
+/// two checks in a row (so 100-200 ms, below GNOME's repeat delay) before
+/// it is released: a release still on its way is not a lost one.
+const SYNC_EVERY: Duration = Duration::from_millis(100);
 /// Small stacks for the reader threads, since all memory is locked.
 const READER_STACK: usize = 128 * 1024;
 
@@ -113,6 +117,8 @@ struct Service {
     presses: VecDeque<(u64, String, u16)>,
     keycheck_dirty: bool,
     last_status: String,
+    /// Keys that looked lost in the last check (see `release_lost_keys`).
+    suspects: HashSet<u16>,
 }
 
 fn main() {
@@ -141,25 +147,25 @@ fn main() {
         presses: VecDeque::new(),
         keycheck_dirty: false,
         last_status: String::new(),
+        suspects: HashSet::new(),
     };
     svc.scan();
     svc.apply();
 
     let (mut last_tick, mut last_scan) = (Instant::now(), Instant::now());
+    let mut last_sync = Instant::now();
     while !STOP.load(Ordering::Relaxed) {
-        match rx.recv_timeout(WAIT) {
-            Ok(Msg::Key { board, code, value }) => svc.on_key(board, code, value),
-            Ok(Msg::Resync { board }) => {
-                if let Some(b) = svc.boards.get(&board) {
-                    eprintln!(
-                        "harbor-keyboardd: {} lost key events; checking held keys",
-                        b.kb.name
-                    );
-                }
-                svc.release_lost_keys();
+        if let Ok(msg) = rx.recv_timeout(WAIT) {
+            svc.handle(msg);
+            // Everything already read: the lost-key check below must not
+            // run while a release waits here.
+            while let Ok(msg) = rx.try_recv() {
+                svc.handle(msg);
             }
-            Ok(Msg::Gone { board }) => svc.remove(board),
-            Err(_) => {}
+        }
+        if last_sync.elapsed() >= SYNC_EVERY {
+            last_sync = Instant::now();
+            svc.release_lost_keys(false);
         }
         if svc.keycheck.is_some() && svc.keycheck_dirty {
             svc.write_keycheck();
@@ -317,7 +323,7 @@ impl Service {
             // Keys it held down on the virtual keyboard will never get
             // their release now.
             if b.grabbed {
-                self.release_lost_keys();
+                self.release_lost_keys(true);
             }
         }
     }
@@ -326,22 +332,44 @@ impl Service {
     /// real key is up on every grabbed keyboard. A lost release (dropped
     /// kernel events, an unplugged keyboard) would otherwise keep the key
     /// down for the desktop, which then repeats it without end.
-    fn release_lost_keys(&mut self) {
+    /// `now`: release at once (events are known to be lost); otherwise only
+    /// keys that already looked lost in the previous check.
+    fn release_lost_keys(&mut self, now: bool) {
         let Some(r) = &mut self.remapper else {
             return;
         };
         if r.idle() {
+            self.suspects.clear();
             return;
         }
         let mut held = HashSet::new();
         for b in self.boards.values().filter(|b| b.grabbed) {
             held.extend(evdev::held_keys(&b.dev.file));
         }
-        for code in r.release_unheld(&held) {
+        let unheld: HashSet<u16> = r.unheld(&held).into_iter().collect();
+        for &code in unheld.iter().filter(|c| now || self.suspects.contains(c)) {
+            r.release(code);
             eprintln!(
                 "harbor-keyboardd: released {} on the virtual keyboard (its release was lost)",
                 keys::any_label(code)
             );
+        }
+        self.suspects = if now { HashSet::new() } else { unheld };
+    }
+
+    fn handle(&mut self, msg: Msg) {
+        match msg {
+            Msg::Key { board, code, value } => self.on_key(board, code, value),
+            Msg::Resync { board } => {
+                if let Some(b) = self.boards.get(&board) {
+                    eprintln!(
+                        "harbor-keyboardd: {} lost key events; checking held keys",
+                        b.kb.name
+                    );
+                }
+                self.release_lost_keys(true);
+            }
+            Msg::Gone { board } => self.remove(board),
         }
     }
 
@@ -470,7 +498,6 @@ impl Service {
         } else {
             self.update_grabs(); // grabs that had to wait for a key to go up
         }
-        self.release_lost_keys();
         self.guard();
         self.update_keycheck();
         self.write_status();

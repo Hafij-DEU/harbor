@@ -57,10 +57,9 @@ impl Remapper {
         }
     }
 
-    /// Release what sources that are no longer `held` (on any grabbed
-    /// keyboard) still keep down on the virtual keyboard: their release was
-    /// lost. Returns the source keys released.
-    pub fn release_unheld(&mut self, held: &HashSet<u16>) -> Vec<u16> {
+    /// Source keys that are no longer `held` (on any grabbed keyboard) but
+    /// still keep something down on the virtual keyboard.
+    pub fn unheld(&self, held: &HashSet<u16>) -> Vec<u16> {
         let mut gone: Vec<u16> = self
             .active
             .keys()
@@ -78,10 +77,12 @@ impl Remapper {
         }));
         gone.sort_unstable();
         gone.dedup();
-        for &code in &gone {
-            self.release_source(code);
-        }
         gone
+    }
+
+    /// Release a source key whose own release was lost.
+    pub fn release(&mut self, code: u16) {
+        self.release_source(code);
     }
 
     fn press_source(&mut self, code: u16, id: &str, bus: u16) {
