@@ -903,3 +903,71 @@ fn virus(app: &mut App, ui: &mut Ui, state: &State) {
         });
     }
 }
+
+/// Security pages that have Ubuntu defaults to restore: Camera access and
+/// Network access (whole-PC switches back on).
+pub(crate) fn has_ubuntu_reset(i: u8) -> bool {
+    matches!(i, 2 | 3)
+}
+
+/// Turn the whole-PC camera or network switches back on (Ubuntu's default).
+/// The camera driver is only turned back on (admin) if it is off now.
+pub(crate) fn reset_to_ubuntu(ui: &Ui, i: u8) {
+    let state = shared::<Sec>(ui, "harbor-security");
+    let (mode, steps): (&str, Vec<(bool, Vec<String>)>) = match i {
+        2 => {
+            let driver_off = state
+                .lock()
+                .unwrap()
+                .data
+                .get("apps-camera")
+                .and_then(|d| d.get("camera"))
+                .is_some_and(|c| b(c, "driver_off"));
+            let mut steps = vec![(false, vec!["camera-soft".into(), "on".into()])];
+            if driver_off {
+                steps.push((true, vec!["camera-driver-on".into()]));
+            }
+            ("apps-camera", steps)
+        }
+        3 => (
+            "apps-network",
+            vec![
+                (false, vec!["net-whole".into(), "networking".into(), "on".into()]),
+                (false, vec!["net-whole".into(), "wifi".into(), "on".into()]),
+            ],
+        ),
+        _ => return,
+    };
+    {
+        let mut st = state.lock().unwrap();
+        if st.busy {
+            return;
+        }
+        st.busy = true;
+        st.log.clear();
+    }
+    let ctx = ui.ctx().clone();
+    std::thread::spawn(move || {
+        let mut log = Vec::new();
+        for (root, args) in steps {
+            match cmd(root, &args).output() {
+                Ok(o) if o.status.success() => {}
+                Ok(o) => log.push(String::from_utf8_lossy(&o.stderr).trim().to_owned()),
+                Err(e) => log.push(e.to_string()),
+            }
+        }
+        log.push(if log.is_empty() {
+            "Ubuntu defaults restored.".to_owned()
+        } else {
+            "Some switches could not be changed (see above).".to_owned()
+        });
+        let mut st = state.lock().unwrap();
+        st.log = log;
+        st.busy = false;
+        // Read the page again.
+        st.started.remove(mode);
+        st.data.remove(mode);
+        drop(st);
+        ctx.request_repaint();
+    });
+}

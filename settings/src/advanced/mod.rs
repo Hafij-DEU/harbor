@@ -689,3 +689,39 @@ pub fn advanced_network(app: &mut App, ui: &mut Ui) {
         }
     }
 }
+
+/// Tweaks turned on in `group` (None: every group).
+pub(crate) fn applied_count(ui: &Ui, group: Option<u8>) -> usize {
+    let state = shared::<TweakState>(ui, "harbor-advanced-tweaks");
+    let cat = group.and_then(|i| crate::app::TWEAK_GROUPS.get(i as usize)).map(|g| g.0);
+    let st = state.lock().unwrap();
+    st.tweaks
+        .iter()
+        .filter(|t| t.applied && cat.is_none_or(|c| t.cat == c))
+        .count()
+}
+
+/// Ubuntu defaults for tweaks: turn off (revert) every applied tweak in
+/// `group` (None: all), through the normal Apply path. Returns how many.
+pub(crate) fn reset_to_ubuntu(ui: &Ui, group: Option<u8>) -> usize {
+    let state = shared::<TweakState>(ui, "harbor-advanced-tweaks");
+    let cat = group.and_then(|i| crate::app::TWEAK_GROUPS.get(i as usize)).map(|g| g.0);
+    let n = {
+        let mut st = state.lock().unwrap();
+        if st.busy {
+            return 0;
+        }
+        let mut n = 0;
+        for t in st.tweaks.iter_mut().filter(|t| cat.is_none_or(|c| t.cat == c)) {
+            t.want = false;
+            if t.applied {
+                n += 1;
+            }
+        }
+        n
+    };
+    if n > 0 {
+        apply_tweaks(state, ui.ctx().clone());
+    }
+    n
+}

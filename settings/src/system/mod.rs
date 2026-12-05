@@ -6,6 +6,7 @@ mod accounts;
 mod appearance;
 mod audio;
 mod default_apps;
+pub mod defaults;
 mod display;
 mod gsettings;
 mod info;

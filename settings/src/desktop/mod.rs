@@ -286,3 +286,29 @@ fn show(app: &mut App, ui: &mut Ui, only: Option<usize>) {
         startup_apps(app, ui, false);
     }
 }
+
+/// GNOME keys behind a Desktop page (`only` as in `desktop_section`: None =
+/// the whole Desktop page), for "Restore Ubuntu defaults".
+pub(crate) fn reset_keys(only: Option<usize>) -> Vec<(&'static str, &'static str)> {
+    let names: Vec<&str> = match only {
+        None => SECTIONS.iter().chain(FUSION_GROUPS.iter()).copied().collect(),
+        Some(i) if i < SECTIONS.len() => vec![SECTIONS[i]],
+        Some(i) if i > FUSION_INDEX && i <= FUSION_INDEX + FUSION_GROUPS.len() => {
+            vec![FUSION_GROUPS[i - FUSION_INDEX - 1]]
+        }
+        Some(FUSION_INDEX) => FUSION_GROUPS.to_vec(),
+        Some(_) => Vec::new(),
+    };
+    let mut keys: Vec<(&'static str, &'static str)> = Vec::new();
+    for it in ITEMS.iter().filter(|it| names.contains(&it.section)) {
+        if !keys.contains(&(it.schema, it.key)) {
+            keys.push((it.schema, it.key));
+        }
+    }
+    keys
+}
+
+/// Read the desktop settings again (after they changed outside the page).
+pub(crate) fn invalidate(app: &mut crate::app::App) {
+    app.desk.loaded = None;
+}

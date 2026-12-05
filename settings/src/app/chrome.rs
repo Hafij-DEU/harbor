@@ -623,6 +623,7 @@ impl App {
                                     crate::desktop::desktop_section(self, ui, i)
                                 }
                             }
+                            pages::ubuntu_defaults(self, ui, view);
                         });
                 });
         });

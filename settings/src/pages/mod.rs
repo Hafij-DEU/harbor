@@ -22,6 +22,7 @@ mod sound;
 mod storage;
 mod system_page;
 mod time_language;
+mod ubuntu_defaults;
 mod updates;
 
 use eframe::egui::{
@@ -34,6 +35,7 @@ use crate::theme::{regular, semibold, with_alpha, Palette};
 use crate::widgets::{self, ROW_PAD};
 
 pub use about::*;
+pub use ubuntu_defaults::ubuntu_defaults;
 pub use accessibility::*;
 pub use accounts::*;
 pub use apps::*;
