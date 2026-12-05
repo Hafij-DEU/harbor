@@ -54,9 +54,26 @@ const KEEP_PRESSES: usize = 30;
 static STOP: AtomicBool = AtomicBool::new(false);
 
 enum Msg {
-    Key { board: u64, code: u16, value: i32 },
-    Gone { board: u64 },
+    Key {
+        board: u64,
+        code: u16,
+        value: i32,
+    },
+    /// The kernel dropped events for this keyboard (SYN_DROPPED): a key
+    /// release may be lost, so check the virtual keyboard against it.
+    Resync {
+        board: u64,
+    },
+    Gone {
+        board: u64,
+    },
 }
+
+/// Lower is sooner. Every key of a grabbed keyboard waits for this service,
+/// so it must not lag behind builds or other busy programs.
+const NICE: libc::c_int = -10;
+/// Small stacks for the reader threads, since all memory is locked.
+const READER_STACK: usize = 128 * 1024;
 
 /// One open keyboard.
 struct Board {
@@ -107,6 +124,7 @@ fn main() {
     let _ = fs::create_dir_all(status::DIR);
     let _ = fs::set_permissions(status::DIR, fs::Permissions::from_mode(0o755));
     turn_on_recorded();
+    stay_responsive();
 
     let (tx, rx) = mpsc::channel();
     let mut svc = Service {
@@ -131,6 +149,15 @@ fn main() {
     while !STOP.load(Ordering::Relaxed) {
         match rx.recv_timeout(WAIT) {
             Ok(Msg::Key { board, code, value }) => svc.on_key(board, code, value),
+            Ok(Msg::Resync { board }) => {
+                if let Some(b) = svc.boards.get(&board) {
+                    eprintln!(
+                        "harbor-keyboardd: {} lost key events; checking held keys",
+                        b.kb.name
+                    );
+                }
+                svc.release_lost_keys();
+            }
             Ok(Msg::Gone { board }) => svc.remove(board),
             Err(_) => {}
         }
@@ -149,6 +176,23 @@ fn main() {
         }
     }
     svc.shutdown();
+}
+
+/// Keep key forwarding fast when the system is busy: a key release that
+/// reaches the desktop late (after the repeat delay) types the key again
+/// and again. So lock the service in RAM (no swapping, ~a few MB) and give
+/// it a higher CPU priority.
+fn stay_responsive() {
+    unsafe {
+        if libc::mlockall(libc::MCL_CURRENT | libc::MCL_FUTURE) != 0 {
+            eprintln!(
+                "harbor-keyboardd: cannot lock memory: {}",
+                std::io::Error::last_os_error()
+            );
+        }
+        // Threads take their nice value from here when they are created.
+        libc::setpriority(libc::PRIO_PROCESS, 0, NICE);
+    }
 }
 
 extern "C" fn on_signal(_: libc::c_int) {
@@ -270,6 +314,34 @@ impl Service {
         if let Some(b) = self.boards.remove(&id) {
             self.known.remove(&b.dev.path);
             eprintln!("harbor-keyboardd: {} unplugged", b.kb.name);
+            // Keys it held down on the virtual keyboard will never get
+            // their release now.
+            if b.grabbed {
+                self.release_lost_keys();
+            }
+        }
+    }
+
+    /// Release keys that are down on the virtual keyboard although their
+    /// real key is up on every grabbed keyboard. A lost release (dropped
+    /// kernel events, an unplugged keyboard) would otherwise keep the key
+    /// down for the desktop, which then repeats it without end.
+    fn release_lost_keys(&mut self) {
+        let Some(r) = &mut self.remapper else {
+            return;
+        };
+        if r.idle() {
+            return;
+        }
+        let mut held = HashSet::new();
+        for b in self.boards.values().filter(|b| b.grabbed) {
+            held.extend(evdev::held_keys(&b.dev.file));
+        }
+        for code in r.release_unheld(&held) {
+            eprintln!(
+                "harbor-keyboardd: released {} on the virtual keyboard (its release was lost)",
+                keys::any_label(code)
+            );
         }
     }
 
@@ -398,6 +470,7 @@ impl Service {
         } else {
             self.update_grabs(); // grabs that had to wait for a key to go up
         }
+        self.release_lost_keys();
         self.guard();
         self.update_keycheck();
         self.write_status();
@@ -441,7 +514,12 @@ impl Service {
             return;
         };
         let key = keys::any_label(code);
-        let restarted = b.sysfs.as_deref().is_some_and(sysfs::restart);
+        // Off for 300 ms and on again, in its own thread: keys of other
+        // keyboards must keep flowing meanwhile.
+        let restarted = b.sysfs.as_deref().is_some_and(sysfs::can_inhibit);
+        if let Some(dir) = b.sysfs.clone().filter(|_| restarted) {
+            std::thread::spawn(move || sysfs::restart(&dir));
+        }
         b.watch.clear(Instant::now());
         let action = match decision {
             guard::Decision::Restart => {
@@ -596,8 +674,12 @@ fn is_forwarded_copy(name: &str) -> bool {
 
 /// Read one keyboard's key events into the main loop until it goes away.
 fn spawn_reader(mut file: fs::File, board: u64, tx: mpsc::Sender<Msg>) {
-    std::thread::spawn(move || {
+    let thread = std::thread::Builder::new().stack_size(READER_STACK);
+    let _ = thread.spawn(move || {
         let mut buf = [0u8; evdev::EVENT_SIZE * 64];
+        // After SYN_DROPPED the kernel's events up to the next SYN_REPORT are
+        // incomplete: skip them, then have the main loop check held keys.
+        let mut dropped = false;
         loop {
             let n = match file.read(&mut buf) {
                 Ok(n) if n > 0 => n,
@@ -608,7 +690,19 @@ fn spawn_reader(mut file: fs::File, board: u64, tx: mpsc::Sender<Msg>) {
             };
             for ev in buf[..n].chunks_exact(evdev::EVENT_SIZE) {
                 let (kind, code, value) = evdev::decode(ev);
-                if kind == evdev::EV_KEY && tx.send(Msg::Key { board, code, value }).is_err() {
+                let msg = match (kind, code) {
+                    (evdev::EV_SYN, evdev::SYN_DROPPED) => {
+                        dropped = true;
+                        continue;
+                    }
+                    (evdev::EV_SYN, evdev::SYN_REPORT) if dropped => {
+                        dropped = false;
+                        Msg::Resync { board }
+                    }
+                    (evdev::EV_KEY, _) if !dropped => Msg::Key { board, code, value },
+                    _ => continue,
+                };
+                if tx.send(msg).is_err() {
                     return;
                 }
             }

@@ -12,6 +12,9 @@ use crate::keyboard::devices::VIRTUAL_NAME;
 
 pub const EV_SYN: u16 = 0;
 pub const EV_KEY: u16 = 1;
+pub const SYN_REPORT: u16 = 0;
+/// The kernel's buffer for this reader overflowed and events were lost.
+pub const SYN_DROPPED: u16 = 3;
 /// Size of one `struct input_event` on 64-bit Linux.
 pub const EVENT_SIZE: usize = 24;
 

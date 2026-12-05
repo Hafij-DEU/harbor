@@ -158,7 +158,10 @@ mod tests {
         let t0 = Instant::now();
         let mut s = Watch::default();
         s.seed(&[SHIFT], t0);
-        assert_eq!(s.stuck_key(t0 + LIMIT_LAPTOP, LIMIT_LAPTOP, &[SHIFT], &[]), Some(SHIFT));
+        assert_eq!(
+            s.stuck_key(t0 + LIMIT_LAPTOP, LIMIT_LAPTOP, &[SHIFT], &[]),
+            Some(SHIFT)
+        );
         assert_eq!(s.stuck_key(t0 + LIMIT_LAPTOP, LIMIT_LAPTOP, &[], &[]), None);
     }
 

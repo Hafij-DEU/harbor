@@ -57,6 +57,33 @@ impl Remapper {
         }
     }
 
+    /// Release what sources that are no longer `held` (on any grabbed
+    /// keyboard) still keep down on the virtual keyboard: their release was
+    /// lost. Returns the source keys released.
+    pub fn release_unheld(&mut self, held: &HashSet<u16>) -> Vec<u16> {
+        let mut gone: Vec<u16> = self
+            .active
+            .keys()
+            .copied()
+            .filter(|c| !held.contains(c))
+            .collect();
+        // Keys typed through unchanged: down here with the same code.
+        let produced: HashSet<u16> = self
+            .active
+            .values()
+            .flat_map(|a| std::iter::once(a.to.key).chain(a.added_mods.iter().copied()))
+            .collect();
+        gone.extend(self.down.iter().copied().filter(|c| {
+            !held.contains(c) && !produced.contains(c) && !self.active.contains_key(c)
+        }));
+        gone.sort_unstable();
+        gone.dedup();
+        for &code in &gone {
+            self.release_source(code);
+        }
+        gone
+    }
+
     fn press_source(&mut self, code: u16, id: &str, bus: u16) {
         let rule = self
             .rules
