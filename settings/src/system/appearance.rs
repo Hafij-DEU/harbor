@@ -133,10 +133,11 @@ pub enum GlassScope {
     Astra,
     SysMic,
     Extendo,
+    AndroidDesk,
 }
 
 impl GlassScope {
-    pub const ALL: [GlassScope; 10] = [
+    pub const ALL: [GlassScope; 11] = [
         GlassScope::Global,
         GlassScope::Harbor,
         GlassScope::Settings,
@@ -147,6 +148,7 @@ impl GlassScope {
         GlassScope::Astra,
         GlassScope::SysMic,
         GlassScope::Extendo,
+        GlassScope::AndroidDesk,
     ];
 
     pub fn label(self) -> &'static str {
@@ -161,6 +163,7 @@ impl GlassScope {
             GlassScope::Astra => "Astra Player",
             GlassScope::SysMic => "SysMic Recorder",
             GlassScope::Extendo => "Extendo",
+            GlassScope::AndroidDesk => "Android Desk",
         }
     }
 
@@ -187,6 +190,7 @@ impl GlassScope {
             GlassScope::Astra => "glass-astra",
             GlassScope::SysMic => "glass-sysmic",
             GlassScope::Extendo => "glass-extendo",
+            GlassScope::AndroidDesk => "glass-android-desk",
         }
     }
 }

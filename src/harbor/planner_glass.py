@@ -737,6 +737,6 @@ def check(apps):
 
 if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "--check":
-        known = ("files", "taskmgr", "settings", "apphub", "astra", "sysmic", "extendo")
+        known = ("files", "taskmgr", "settings", "apphub", "astra", "sysmic", "extendo", "android-desk")
         sys.exit(1 if check(sys.argv[2:] or known) else 0)
     print(__doc__)

@@ -58,7 +58,7 @@ pub struct App {
     pub recent: Vec<View>,
     /// Glass values per scope (`system::GlassScope::ALL` order); `None`
     /// follows the scope above.
-    pub glass_scopes: [Option<crate::theme::Glass>; 10],
+    pub glass_scopes: [Option<crate::theme::Glass>; 11],
     /// The scope Personalisation › Glass effects is editing.
     pub glass_edit: system::GlassScope,
     /// The window was created see-through (glass opacity below 100).
