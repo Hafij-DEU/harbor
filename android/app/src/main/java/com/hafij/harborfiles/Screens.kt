@@ -715,6 +715,39 @@ fun ConnectScreen(state: AppState) {
             }
             Spacer(Modifier.height(10.dp))
         }
+        // MeshDrop: your paired PCs and phones, opened through MeshDrop (it asks once to allow Harbor Files)
+        val meshdrop = remember { state.ctx.packageManager.getLaunchIntentForPackage("io.github.hafijbge.meshdrop") != null }
+        val askMeshDrop = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+        ) { r ->
+            val u = r.data?.data
+            if (u != null && u.host == "127.0.0.1") openMeshDrop(state, u)
+            else state.toast("MeshDrop did not allow it, or is not running")
+        }
+        if (meshdrop && state.prefs.servers.none { it.id == MESHDROP_ID }) {
+            Card {
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        try {
+                            askMeshDrop.launch(android.content.Intent("io.github.hafijbge.meshdrop.action.DEVICE_FILES"))
+                        } catch (e: android.content.ActivityNotFoundException) {
+                            state.toast("Update MeshDrop to open your devices from here")
+                        }
+                    }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Computer, null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Spacer(Modifier.width(18.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("My devices (MeshDrop)")
+                        Text("Your paired PCs and phones, no code needed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
         val servers = state.prefs.servers
         Card {
             if (servers.isEmpty()) {
@@ -757,6 +790,20 @@ fun ConnectScreen(state: AppState) {
             state.prefs.removeServer(s.id); removing = null
         }
     }
+}
+
+const val MESHDROP_ID = "meshdrop"
+
+/** Opens a MeshDrop address (http://127.0.0.1:port/<token>/<device>/…) and keeps "My devices (MeshDrop)" saved. */
+fun openMeshDrop(state: AppState, uri: android.net.Uri, title: String? = null) {
+    val segs = uri.pathSegments
+    if (segs.isEmpty()) return
+    val s = Server(MESHDROP_ID, "dav", "My devices (MeshDrop)", "127.0.0.1", if (uri.port > 0) uri.port else 47820, "harbor", "/${segs[0]}/")
+    state.prefs.saveServer(s)
+    val fs = fsFor(s, "")
+    val sub = segs.drop(1)
+    val path = sub.fold(fs.root) { d, n -> fs.join(d, n) }
+    state.openFolder(fs, path, fs.root, title ?: sub.lastOrNull() ?: s.name)
 }
 
 /** Scans a Harbor QR code with Google's code scanner (no camera permission): a PC share is saved and

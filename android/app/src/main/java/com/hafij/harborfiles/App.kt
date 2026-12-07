@@ -138,14 +138,29 @@ class MainActivity : ComponentActivity() {
 
     private var askTab by mutableIntStateOf(-1)
 
+    /** MeshDrop asked to open a paired device's folders (its local WebDAV address). */
+    private var openDav by mutableStateOf<android.net.Uri?>(null)
+    private var openDavTitle: String? = null
+
+    private fun takeDav(i: android.content.Intent?) {
+        if (i?.action == ACTION_OPEN_DAV && i.data?.host == "127.0.0.1") {
+            openDavTitle = i.getStringExtra("title")
+            openDav = i.data
+        }
+    }
+
     override fun onResume() { super.onResume(); resumes++; PlayTemp.cleanup(); UsbLinkService.ensure(this) }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         askTab = intent.getIntExtra(EXTRA_TAB, -1)
+        takeDav(intent)
     }
 
-    companion object { const val EXTRA_TAB = "tab" }
+    companion object {
+        const val EXTRA_TAB = "tab"
+        const val ACTION_OPEN_DAV = "com.hafij.harborfiles.action.OPEN_DAV"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -153,6 +168,7 @@ class MainActivity : ComponentActivity() {
         val prefs = Prefs(this)
         if (savedInstanceState == null) PlayTemp.cleanAll(this)     // played copies left from last time
         askTab = intent.getIntExtra(EXTRA_TAB, -1)
+        takeDav(intent)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         setContent {
             HarborTheme(prefs) {
@@ -168,6 +184,14 @@ class MainActivity : ComponentActivity() {
                         while (state.stack.size > 1) state.pop()
                         state.tab = askTab
                         askTab = -1
+                    }
+                }
+                LaunchedEffect(openDav, allowed) {
+                    val u = openDav
+                    if (u != null && allowed) {
+                        openDav = null
+                        while (state.stack.size > 1) state.pop()
+                        openMeshDrop(state, u, openDavTitle)
                     }
                 }
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

@@ -17,6 +17,9 @@
     <queries>
         <package android:name="io.github.hafijbge.meshdrop" />
         <intent>
+            <action android:name="io.github.hafijbge.meshdrop.action.DEVICE_FILES" />
+        </intent>
+        <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="*/*" />
         </intent>
@@ -40,6 +43,12 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- MeshDrop's "Open in Harbor Files": a paired device's folders at its local WebDAV address -->
+            <intent-filter>
+                <action android:name="com.hafij.harborfiles.action.OPEN_DAV" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="http" android:host="127.0.0.1" />
             </intent-filter>
         </activity>
 

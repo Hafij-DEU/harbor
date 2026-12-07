@@ -153,6 +153,28 @@ def drive_device(obj):
     return dev if dev and dev.startswith("/dev/") else None
 
 
+
+def meshdrop_devices_url():
+    """MeshDrop's private WebDAV address of the paired devices (it writes it while running), or None."""
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    try:
+        with open(os.path.join(base, "meshdrop", "fsdav-url"), encoding="utf-8") as f:
+            url = f.read().strip()
+    except OSError:
+        return None
+    return url if url.startswith("dav://127.0.0.1:") else None
+
+
+def meshdrop_gdrive_url():
+    """MeshDrop's built-in Google Drive WebDAV address (it writes it while running), or None."""
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    try:
+        with open(os.path.join(base, "meshdrop", "gdrive-dav-url"), encoding="utf-8") as f:
+            url = f.read().strip()
+    except OSError:
+        return None
+    return url if url.startswith("dav://127.0.0.1:") else None
+
 class SideList(NavList):
     """NavList that can be rebuilt and takes Gio icons and indented rows."""
 
@@ -340,6 +362,14 @@ class Sidebar(Gtk.Box):
         for n in self.settings.network_locations():
             add("net:" + n["url"], fn.display_name(n["url"], n["name"]), fn.icon_for(n["url"]),
                 n["url"], indent=14, tooltip=n["url"])
+        md = meshdrop_devices_url()
+        if md:
+            add("meshdrop", "My devices (MeshDrop)", "phone-symbolic", md, indent=14,
+                tooltip="Your phones and PCs paired in MeshDrop: open their files")
+        gd = meshdrop_gdrive_url()
+        if gd:
+            add("meshdrop-gdrive", "Google Drive", "folder-remote-symbolic", gd, indent=14,
+                tooltip="Browse your 5 TB Google Drive online via MeshDrop")
         if self.settings.get("share_in_sidebar"):
             add("wifi-share", "Share over Wi-Fi", "network-wireless-symbolic", ("action", "share"),
                 tooltip="Share files with your phone, show the QR code or scan the phone's code")
