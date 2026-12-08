@@ -447,8 +447,8 @@ class Settings:
             json.dump(out, f, indent=2)
         os.replace(tmp, self.path)
 
-    def get(self, key):
-        return self.data.get(key, self.DEFAULTS.get(key))
+    def get(self, key, default=None):
+        return self.data.get(key, self.DEFAULTS.get(key, default))
 
     def set(self, key, value):
         self.data[key] = value
