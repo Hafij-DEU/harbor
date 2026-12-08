@@ -109,6 +109,20 @@ def unpin(settings, path):
 
 
 def mount_label(mount):
+    try:
+        uri = mount.get_root().get_uri() or ""
+    except Exception:
+        uri = ""
+    gd = meshdrop_gdrive_url()
+    md = meshdrop_devices_url()
+    if gd and (uri.rstrip("/") == gd.rstrip("/") or ":47295" in uri):
+        return "Google Drive"
+    if md and uri.rstrip("/") == md.rstrip("/"):
+        return "My devices (MeshDrop)"
+    if uri.startswith("dav://127.0.0.1:47295"):
+        return "Google Drive"
+    if uri.startswith("dav://127.0.0.1:"):
+        return "My devices (MeshDrop)"
     return mount.get_name() or "Drive"
 
 
@@ -362,14 +376,16 @@ class Sidebar(Gtk.Box):
         for n in self.settings.network_locations():
             add("net:" + n["url"], fn.display_name(n["url"], n["name"]), fn.icon_for(n["url"]),
                 n["url"], indent=14, tooltip=n["url"])
-        md = meshdrop_devices_url()
-        if md:
-            add("meshdrop", "My devices (MeshDrop)", "phone-symbolic", md, indent=14,
-                tooltip="Your phones and PCs paired in MeshDrop: open their files")
-        gd = meshdrop_gdrive_url()
-        if gd:
-            add("meshdrop-gdrive", "Google Drive", "folder-remote-symbolic", gd, indent=14,
-                tooltip="Browse your 5 TB Google Drive online via MeshDrop")
+        mounted_uris = {str(loc).rstrip("/") for _, _, _, _, loc in self.drives() if loc}
+        if self.settings.get("network_in_sidebar", True):
+            md = meshdrop_devices_url()
+            if md and md.rstrip("/") not in mounted_uris:
+                add("meshdrop", "My devices (MeshDrop)", "phone-symbolic", md, indent=14,
+                    tooltip="Your phones and PCs paired in MeshDrop: open their files")
+            gd = meshdrop_gdrive_url()
+            if gd and gd.rstrip("/") not in mounted_uris:
+                add("meshdrop-gdrive", "Google Drive", "folder-remote-symbolic", gd, indent=14,
+                    tooltip="Browse your 5 TB Google Drive online via MeshDrop")
         if self.settings.get("share_in_sidebar"):
             add("wifi-share", "Share over Wi-Fi", "network-wireless-symbolic", ("action", "share"),
                 tooltip="Share files with your phone, show the QR code or scan the phone's code")
