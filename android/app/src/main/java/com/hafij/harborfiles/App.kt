@@ -70,7 +70,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -95,6 +99,8 @@ class AppState(val ctx: Context, val prefs: Prefs, val scope: CoroutineScope) {
     var tab by mutableIntStateOf(0)
     var clip by mutableStateOf<Clip?>(null)
     var busy by mutableStateOf<String?>(null)
+    var transferJob by mutableStateOf<Job?>(null)
+        private set
     var rev by mutableIntStateOf(0)
     val snack = SnackbarHostState()
     val trash get() = Trash(File(PHONE_ROOT, TRASH_DIR))
@@ -123,13 +129,24 @@ class AppState(val ctx: Context, val prefs: Prefs, val scope: CoroutineScope) {
     }
 
     /** Runs blocking work off the main thread with a busy dialog, then refreshes lists. */
-    fun run(label: String, work: suspend () -> Unit) {
-        scope.launch {
+    fun run(label: String, transfer: Boolean = false, work: suspend () -> Unit) {
+        if (transfer && transferJob != null) return
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             busy = label
-            try { withContext(Dispatchers.IO) { work() } } catch (e: Exception) {
+            try {
+                withContext(Dispatchers.IO) { work() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 toast(e.message ?: "Something went wrong")
-            } finally { busy = null; rev++ }
+            } finally {
+                busy = null
+                if (transfer) transferJob = null
+                rev++
+            }
         }
+        if (transfer) transferJob = job
+        job.start()
     }
 }
 
@@ -195,7 +212,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    if (!allowed) PermissionGate() else Root(state)
+                    if (!allowed) PermissionGate() else Root(state, onClose = ::finish)
                 }
             }
         }
@@ -226,7 +243,13 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun Root(state: AppState) {
+fun Root(state: AppState, onClose: () -> Unit) {
+    var exitPrompt by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
+    val transfer = state.transferJob
+    LaunchedEffect(transfer) {
+        if (transfer == null) exitPrompt = false
+    }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { runCatching { state.trash.expire(state.prefs.trashDays) } }
     }
@@ -254,7 +277,31 @@ fun Root(state: AppState) {
         SnackbarHost(state.snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (side) 16.dp else 80.dp))
     }
     } }
-    state.busy?.let { BusyDialog(it) }
+    state.busy?.let { label ->
+        val requestClose = if (transfer != null && !closing) ({ exitPrompt = true }) else null
+        BusyDialog(if (closing) "Canceling transfer…" else label, requestClose)
+    }
+    if (exitPrompt && transfer != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { exitPrompt = false },
+            title = { Text("File transfer in progress") },
+            text = { Text("Closing Harbor Files will stop the transfer. Files that finished transferring will be kept.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    exitPrompt = false
+                    closing = true
+                    state.scope.launch {
+                        transfer.cancel()
+                        transfer.join()
+                        onClose()
+                    }
+                }) { Text("Cancel transfer and close", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { exitPrompt = false }) { Text("Keep transferring") }
+            },
+        )
+    }
     state.streamAsk?.let { StreamAskDialog(it) }
 }
 
@@ -282,13 +329,24 @@ private fun StreamAskDialog(a: AppState.StreamAsk) {
 }
 
 @Composable
-fun BusyDialog(label: String) {
-    Dialog(onDismissRequest = {}) {
+fun BusyDialog(label: String, onRequestClose: (() -> Unit)? = null) {
+    Dialog(
+        onDismissRequest = { onRequestClose?.invoke() },
+        properties = DialogProperties(dismissOnClickOutside = false),
+    ) {
         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
-            Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(28.dp))
-                Spacer(Modifier.width(16.dp))
-                Text(label, maxLines = 2)
+            Column(Modifier.padding(24.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(28.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Text(label, maxLines = 2)
+                }
+                if (onRequestClose != null) {
+                    androidx.compose.material3.TextButton(
+                        onClick = onRequestClose,
+                        modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
+                    ) { Text("Close Harbor Files") }
+                }
             }
         }
     }

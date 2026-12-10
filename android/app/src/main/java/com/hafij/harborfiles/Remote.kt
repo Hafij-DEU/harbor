@@ -141,19 +141,21 @@ class FtpFs(
     }
 
     override fun <T> read(path: String, block: (InputStream) -> T): T = conn {
-        val d = data()
-        expect(cmd("RETR $path"), 1)
-        val res = d.getInputStream().use(block)
-        d.close(); read()
-        res
+        val result = data().use { socket ->
+            expect(cmd("RETR $path"), 1)
+            socket.getInputStream().use(block)
+        }
+        read()
+        result
     }
 
     override fun write(dir: String, name: String, size: Long, input: InputStream) {
         conn {
-            val d = data()
-            expect(cmd("STOR ${join(dir, name)}"), 1)
-            d.getOutputStream().use { input.copyTo(it, 256 * 1024) }
-            d.close(); expect(read(), 2)
+            data().use { socket ->
+                expect(cmd("STOR ${join(dir, name)}"), 1)
+                socket.getOutputStream().use { input.copyTo(it, 256 * 1024) }
+            }
+            expect(read(), 2)
         }
     }
 

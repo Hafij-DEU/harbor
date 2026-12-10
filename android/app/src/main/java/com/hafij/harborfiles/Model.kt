@@ -1,6 +1,7 @@
 package com.hafij.harborfiles
 
 import java.io.File
+import java.io.FilterInputStream
 import java.io.InputStream
 import java.text.DateFormat
 import java.util.Date
@@ -133,36 +134,62 @@ object Transfer {
     }
 
     /** Copies [e] from [src] into [dstDir] on [dst], folders included. Returns the name used. */
-    fun copy(src: Fs, e: Entry, dst: Fs, dstDir: String, progress: (String) -> Unit): String {
+    fun copy(
+        src: Fs, e: Entry, dst: Fs, dstDir: String,
+        checkCancelled: () -> Unit = {}, progress: (String) -> Unit,
+    ): String {
         if (intoItself(src, e, dst, dstDir)) throw java.io.IOException("Can't copy ${e.name} into itself")
-        return copyTree(src, e, dst, dstDir, progress)
+        return copyTree(src, e, dst, dstDir, checkCancelled, progress)
     }
 
-    private fun copyTree(src: Fs, e: Entry, dst: Fs, dstDir: String, progress: (String) -> Unit): String {
+    private fun copyTree(
+        src: Fs, e: Entry, dst: Fs, dstDir: String,
+        checkCancelled: () -> Unit, progress: (String) -> Unit,
+    ): String {
+        checkCancelled()
         val base = safeName(e.name)
         val name = if (dst.isLocal) uniqueName(base) { File(dstDir, it).exists() } else base
         progress(e.name)
         if (e.isDir) {
             try { dst.mkdir(dstDir, name) } catch (_: Exception) { /* exists */ }
             val d = dst.join(dstDir, name)
-            for (c in src.list(e.path)) copyTree(src, c, dst, d, progress)
+            for (c in src.list(e.path)) copyTree(src, c, dst, d, checkCancelled, progress)
         } else {
-            src.read(e.path) { dst.write(dstDir, name, e.size, it) }
+            src.read(e.path) { input ->
+                val checked = object : FilterInputStream(input) {
+                    override fun read(): Int {
+                        checkCancelled()
+                        return super.read()
+                    }
+
+                    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                        checkCancelled()
+                        return super.read(buffer, offset, length)
+                    }
+                }
+                dst.write(dstDir, name, e.size, checked)
+            }
         }
         return name
     }
 
     /** Fast rename on the same phone volume, else copy then delete. */
-    fun move(src: Fs, e: Entry, dst: Fs, dstDir: String, progress: (String) -> Unit) {
+    fun move(
+        src: Fs, e: Entry, dst: Fs, dstDir: String,
+        checkCancelled: () -> Unit = {}, progress: (String) -> Unit,
+    ) {
+        checkCancelled()
         if (src.isLocal && dst.isLocal) {
             val from = File(e.path)
             if (from.parentFile?.canonicalPath == File(dstDir).canonicalPath) return
             if (intoItself(src, e, dst, dstDir)) throw java.io.IOException("Can't move ${e.name} into itself")
             val to = File(dstDir, uniqueName(safeName(e.name)) { File(dstDir, it).exists() })
             progress(e.name)
+            checkCancelled()
             if (from.renameTo(to)) return
         }
-        copy(src, e, dst, dstDir, progress)
+        copy(src, e, dst, dstDir, checkCancelled, progress)
+        checkCancelled()
         src.delete(e)
     }
 }

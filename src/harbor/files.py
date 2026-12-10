@@ -22,6 +22,7 @@ from . import files_sidebar as fsb  # noqa: E402
 from . import files_stream as fstream  # noqa: E402
 from .common import HarborWindow, apply_theme  # noqa: E402
 from .files_ops import Operations  # noqa: E402
+from .files_meshdrop import drive_action, mounted_drive_destination  # noqa: E402
 from .files_tab import AddressBar, Tab  # noqa: E402
 
 APP_ID = "io.github.hafij_deu.Harbor.Files"
@@ -1585,8 +1586,15 @@ class FilesWindow(HarborWindow):
         st = fc.command_states(kind, sel_dicts(items), can_paste=self.ops.can_paste(),
                                writable=tab.writable,
                                n_items=len(tab.view.items()) if listing else 0)
+        path = tab.folder_path() if kind == "folder" and not tab.writable else None
+        mounted_drive = path and mounted_drive_destination(path) is not None
         for name, key in ACTION_RULES.items():
             self._enable(name, st[key])
+        if mounted_drive:
+            self._enable("paste", self.ops.can_paste())
+            self._enable("new-folder", True)
+            self._enable("cut", bool(items) and all(i.path for i in items))
+            self._enable("delete-permanent", False)
         one = items[0] if len(items) == 1 else None
         self._enable("paste-into", bool(one and one.is_dir and one.path and self.ops.can_paste()))
         self._enable("terminal", kind == "folder" and bool(tab.folder_path()))
@@ -1955,12 +1963,44 @@ class FilesWindow(HarborWindow):
         folder = tab.folder_path() if tab else None
         if not folder or tab.kind() != "folder":
             return
+        mounted = mounted_drive_destination(folder)
+        if mounted is not None and kind == "folder":
+            self.new_drive_folder(tab, *mounted)
+            return
         try:
             path = fc.new_item(folder, kind)
         except OSError as e:
             self.notify_toast("Can't create the item: %s" % (e.strerror or e), timeout=5)
             return
         self.rename_when_visible(tab, path, kind == "folder")
+
+    def new_drive_folder(self, tab, port, folders):
+        dialog = Adw.AlertDialog(heading="New Google Drive folder")
+        entry = Gtk.Entry(placeholder_text="Folder name", activates_default=True)
+        dialog.set_extra_child(entry)
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("create", "Create")
+        dialog.set_default_response("create")
+        dialog.set_close_response("cancel")
+        dialog.set_response_appearance("create", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_response_enabled("create", False)
+        entry.connect("changed", lambda field: dialog.set_response_enabled("create", bool(field.get_text().strip())))
+
+        def answered(_dialog, response):
+            if response == "create":
+                name = entry.get_text().strip()
+                self.run_drive_action(tab, lambda: drive_action(port, folders, operation="new-folder", name=name))
+
+        dialog.connect("response", answered)
+        dialog.present(self)
+
+    def run_drive_action(self, tab, action):
+        def done(result):
+            self.notify_toast(str(result), timeout=6)
+            if not isinstance(result, Exception) and tab is self.tab():
+                tab.refresh()
+
+        fc.run_in_thread(action, done)
 
     def rename_when_visible(self, tab, path, is_dir, tries=40):
         """Wait (up to ~4 s) for the new item to show up, then start renaming."""
@@ -2161,6 +2201,16 @@ class FilesWindow(HarborWindow):
             return
         paths = [i.path for i in items if i.path]
         if not paths:
+            return
+        mounted = [mounted_drive_destination(path) for path in paths]
+        if mounted and all(item is not None and item[0] == mounted[0][0] for item in mounted):
+            if permanent:
+                return
+            port = mounted[0][0]
+            sources = [item[1] for item in mounted]
+            confirm(self, "Move to Google Drive Trash?", "%s will move to Google Drive Trash." % what.capitalize(),
+                    "Move to Trash", lambda: self.run_drive_action(
+                        tab, lambda: drive_action(port, [], operation="trash", sources=sources)), destructive=False)
             return
         no_trash = [i for i in items if not i.can("trash")]
         if permanent or no_trash:
@@ -2599,6 +2649,29 @@ class FilesWindow(HarborWindow):
 
     # ------------------------------------------------------------ closing
     def _on_close_request(self, *_):
+        if self.ops.jobs and not getattr(self, "_exit_transfers_confirmed", False):
+            if not getattr(self, "_exit_transfer_prompt", None):
+                dialog = Adw.AlertDialog(
+                    heading="File transfers in progress",
+                    body="Closing Harbor Files will cancel the remaining work. Files that finished transferring will be kept.",
+                )
+                self._exit_transfer_prompt = dialog
+                dialog.add_response("keep", "Keep Transferring")
+                dialog.add_response("close", "Cancel Transfers and Close")
+                dialog.set_default_response("keep")
+                dialog.set_close_response("keep")
+                dialog.set_response_appearance("close", Adw.ResponseAppearance.DESTRUCTIVE)
+
+                def answered(_dialog, response):
+                    self._exit_transfer_prompt = None
+                    if response == "close":
+                        self._exit_transfers_confirmed = True
+                        self.close()
+
+                dialog.connect("response", answered)
+                dialog.present(self)
+            return True
+
         s = self.settings
         if not self.is_maximized():
             w, h = self.get_default_size()
