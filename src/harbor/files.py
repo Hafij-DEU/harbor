@@ -127,7 +127,7 @@ UNGATED_ACTIONS = {
     "show-hidden", "more-options", "ribbon-toggle", "refresh", "paste-into", "terminal-sel",
     "open-location-of", "properties-at", "terminal-at", "copy-path-at", "pin-at", "unpin",
     "open-location", "open-location-tab", "open-uri", "open-uri-location", "forget-recent",
-    "empty-trash", "about", "new-tab", "undo", "sb-mount", "sb-eject", "sb-unmount", "drive-rename",
+    "empty-trash", "about", "whats-new", "new-tab", "undo", "sb-mount", "sb-eject", "sb-unmount", "drive-rename",
     "copy-name", "add-network", "net-edit", "net-remove", "share-wifi", "share-usb", "scan-phone",
 }
 
@@ -1512,6 +1512,7 @@ class FilesWindow(HarborWindow):
         A("compress", self.compress)
         A("extract", self.extract)
         A("undo", self.undo)
+        A("whats-new", self.show_whats_new)
         A("about", lambda: common.about_dialog(self, APP_NAME, ICON,
                                                "A Windows 11 style file manager for GNOME"))
         A("sb-mount", self._sb_mount, "s")
@@ -2647,6 +2648,10 @@ class FilesWindow(HarborWindow):
                 return True
         return True
 
+    def show_whats_new(self):
+        from . import files_whats_new
+        files_whats_new.show(self, self.settings)
+
     # ------------------------------------------------------------ closing
     def _on_close_request(self, *_):
         if self.ops.jobs and not getattr(self, "_exit_transfers_confirmed", False):
@@ -2868,6 +2873,8 @@ class App(Adw.Application):
         win.present()
 
     def do_shutdown(self):
+        if getattr(self, "_new_badge_timer", None):
+            GLib.source_remove(self._new_badge_timer)
         if getattr(self, "fm1", None) is not None:
             self.fm1.stop()
         from . import files_debug
@@ -2878,12 +2885,33 @@ class App(Adw.Application):
     def new_window(self, locations=None):
         win = FilesWindow(self, locations)
         win.present()
+        if not getattr(self, "_new_badge_timer", None):
+            from .files_whats_new import badge_seconds_remaining
+            remaining = badge_seconds_remaining()
+            if remaining:
+                self._new_badge_timer = GLib.timeout_add_seconds(remaining, self._expire_new_badge)
         if (not self.settings.get("onboarded") and not getattr(self, "_welcome_shown", False)
                 and os.environ.get("HARBOR_NO_WELCOME") != "1"):
             self._welcome_shown = True
             from . import files_welcome
             GLib.timeout_add(350, lambda: files_welcome.show(win) and False)
+        elif os.environ.get("HARBOR_NO_WELCOME") != "1" and not getattr(self, "_changes_shown", False):
+            from . import files_whats_new
+            if self.settings.get("whats_new_seen") != files_whats_new.VERSION:
+                self._changes_shown = True
+                GLib.idle_add(win.show_whats_new)
         return win
+
+    def _expire_new_badge(self):
+        from .files_whats_new import badge_seconds_remaining
+        self._new_badge_timer = None
+        remaining = badge_seconds_remaining()
+        if remaining:
+            self._new_badge_timer = GLib.timeout_add_seconds(remaining, self._expire_new_badge)
+            return GLib.SOURCE_REMOVE
+        for win in self.files_windows():
+            win.more_btn.set_menu_model(fm.more_menu(getattr(win, "_pin_label", "Pin to Quick access")))
+        return GLib.SOURCE_REMOVE
 
     def do_command_line(self, cmdline):
         opts = cmdline.get_options_dict()

@@ -99,6 +99,10 @@ class AppState(val ctx: Context, val prefs: Prefs, val scope: CoroutineScope) {
     var tab by mutableIntStateOf(0)
     var clip by mutableStateOf<Clip?>(null)
     var busy by mutableStateOf<String?>(null)
+    var showWhatsNew by mutableStateOf(false)
+    private val appInfo = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+    val appVersion: String = appInfo.versionName.orEmpty()
+    val newBadgeExpiresAt: Long = appInfo.lastUpdateTime + 3L * 24 * 60 * 60 * 1000
     var transferJob by mutableStateOf<Job?>(null)
         private set
     var rev by mutableIntStateOf(0)
@@ -192,6 +196,9 @@ class MainActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 val state = remember { AppState(applicationContext, prefs, scope) }
                 var allowed by remember { mutableStateOf(Environment.isExternalStorageManager()) }
+                LaunchedEffect(allowed) {
+                    if (allowed && state.appVersion != prefs.whatsNewSeen) state.showWhatsNew = true
+                }
                 LaunchedEffect(resumes) {
                     allowed = Environment.isExternalStorageManager()
                     if (allowed && resumes > 0) state.rev++
@@ -303,6 +310,7 @@ fun Root(state: AppState, onClose: () -> Unit) {
         )
     }
     state.streamAsk?.let { StreamAskDialog(it) }
+    if (state.showWhatsNew) WhatsNewDialog(state)
 }
 
 @Composable

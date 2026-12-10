@@ -557,7 +557,14 @@ fun TrashScreen(state: AppState) {
 @Composable
 fun SettingsScreen(state: AppState) {
     val p = state.prefs
-    val version = remember { runCatching { state.ctx.packageManager.getPackageInfo(state.ctx.packageName, 0).versionName }.getOrNull() ?: "" }
+    val version = state.appVersion
+    var newBadge by remember(state.newBadgeExpiresAt) {
+        mutableStateOf(System.currentTimeMillis() < state.newBadgeExpiresAt)
+    }
+    LaunchedEffect(state.newBadgeExpiresAt) {
+        delay((state.newBadgeExpiresAt - System.currentTimeMillis()).coerceAtLeast(0L))
+        newBadge = false
+    }
     Column(Modifier.fillMaxSize()) {
         TopBar("Settings", { state.pop() })
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 40.dp).readable()) {
@@ -608,6 +615,14 @@ fun SettingsScreen(state: AppState) {
                 ListItem(
                     headlineContent = { Text("Harbor Files $version") },
                     supportingContent = { Text("Part of Harbor. Your files stay on your phone unless you send or share them.") },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+                ListItem(
+                    headlineContent = { Text("What’s new") },
+                    trailingContent = {
+                        if (newBadge) Text("NEW", color = MaterialTheme.colorScheme.primary)
+                    },
+                    modifier = Modifier.clickable { state.showWhatsNew = true },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
             }
