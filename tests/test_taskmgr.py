@@ -452,6 +452,25 @@ def test_nvidia_smi_parse():
 
 # ------------------------------------------------------------------ autostart
 
+def test_add_installed_app_to_autostart(tmp_path):
+    source = tmp_path / "example.desktop"
+    text = "[Desktop Entry]\nType=Application\nName=Example\nExec=example --flag\n"
+    source.write_text(text, encoding="utf-8")
+    user_dir = tmp_path / "autostart"
+
+    ts.add_autostart(source, "example.desktop", user_dir)
+    entry, = ts.list_autostart(user_dir, [])
+    assert (entry["id"], entry["exec"], entry["enabled"]) == (
+        "example.desktop", "example --flag", True)
+
+    ts.set_autostart_enabled(entry, False, user_dir)
+    with pytest.raises(FileExistsError):
+        ts.add_autostart(source, "example.desktop", user_dir)
+    entry, = ts.list_autostart(user_dir, [])
+    assert not entry["enabled"]
+    assert source.read_text(encoding="utf-8") == text
+
+
 def test_autostart_list_and_toggle(tmp_path):
     user = tmp_path / "user"
     system = tmp_path / "xdg"

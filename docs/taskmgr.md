@@ -25,7 +25,7 @@
 | [**Performance**](#performance) | 60-second graphs for CPU (overall or per core), Memory (with compressed zram memory), Swap, every disk, every network adapter and the GPU. |
 | [**Memory Sweep**](#memory-sweep) | What fills your RAM, suggestions to free it, and the files held in `/tmp` and `/dev/shm`. |
 | **App history** | Resource use per app over time. |
-| **Startup apps** | Apps that start when you sign in. |
+| **Startup apps** | Add installed apps to start when you sign in, or enable and disable existing entries. |
 | **Users** | Resource use per signed-in user. |
 | **Details** | Every process; End process tree and Set priority. |
 | **Services** | Start, stop and restart system services. |

@@ -6,6 +6,7 @@ function takes explicit paths so the tests can use temporary directories.
 
 import json
 import os
+import tempfile
 import time
 
 # ------------------------------------------------------------------ json files
@@ -229,6 +230,25 @@ def _set_key(text, key, value):
             end -= 1
         lines.insert(end, "%s=%s" % (key, value))
     return "\n".join(lines) + "\n"
+
+
+def add_autostart(source, desktop_id, user_dir):
+    """Register an installed desktop entry without replacing a user override."""
+    if not desktop_id.endswith(".desktop") or os.path.basename(desktop_id) != desktop_id:
+        raise ValueError("Invalid desktop entry ID")
+    with open(source, encoding="utf-8") as f:
+        text = f.read()
+    entry = parse_desktop(text)
+    if entry.get("Type") != "Application" or _bool(entry.get("Hidden")):
+        raise ValueError("The launcher is not an available application")
+    if not _bool(entry.get("X-GNOME-Autostart-enabled"), True):
+        text = _set_key(text, "X-GNOME-Autostart-enabled", "true")
+    os.makedirs(user_dir, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=user_dir) as staging:
+        staged = os.path.join(staging, desktop_id)
+        with open(staged, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.link(staged, os.path.join(user_dir, desktop_id))
 
 
 def set_autostart_enabled(entry, enabled, user_dir):

@@ -9,7 +9,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from . import taskmgr_proc as tp  # noqa: E402
 from . import taskmgr_store as ts  # noqa: E402
@@ -1198,6 +1198,7 @@ class StartupPage(Page):
         self.bios = label("", "hb-tm-sub", margin_start=20, margin_bottom=6)
         self.box.append(self.bios)
         self.box.append(self.table.scroller)
+        self.actions.append(tool_button("list-add-symbolic", "Add startup app", self._add))
         self.toggle_btn = tool_button("media-playback-start-symbolic", "Enable", self._toggle)
         self.actions.append(self.toggle_btn)
         self.actions.append(tool_button("dialog-information-symbolic", "Properties",
@@ -1290,6 +1291,50 @@ class StartupPage(Page):
         else:
             self.toggle_btn.text_label.set_label("Enable")
             self.toggle_btn.icon_image.set_from_icon_name("media-playback-start-symbolic")
+
+    def _add(self):
+        self.reload()
+        existing = {self.store.get_item(i).entry["id"] for i in range(self.store.get_n_items())}
+        apps = sorted(
+            (app for app in Gio.AppInfo.get_all()
+             if isinstance(app, Gio.DesktopAppInfo) and app.should_show()
+             and app.get_id() and app.get_filename() and app.get_id() not in existing),
+            key=lambda app: (app.get_display_name().casefold(), app.get_id()),
+        )
+        if not apps:
+            self.win.notify_toast("No more installed apps to add")
+            return
+        names = [app.get_display_name() for app in apps]
+        picker = dropdown(names, selected=Gtk.INVALID_LIST_POSITION)
+        dlg = Adw.AlertDialog(heading="Add startup app",
+                              body="Choose an app to start when you sign in.",
+                              extra_child=picker)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("add", "Add")
+        dlg.set_close_response("cancel")
+        dlg.set_response_appearance("add", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_response_enabled("add", False)
+        picker.connect("notify::selected-item", lambda *_: dlg.set_response_enabled(
+            "add", picker.get_selected_item() is not None))
+
+        def respond(_dlg, response):
+            if response != "add":
+                return
+            app = apps[picker.get_selected()]
+            user, _system = autostart_dirs()
+            try:
+                ts.add_autostart(app.get_filename(), app.get_id(), user)
+            except FileExistsError:
+                self.win.notify_toast("A startup entry already exists for this app")
+            except (OSError, ValueError) as e:
+                self.win.notify_toast("Could not add startup app: %s" % (getattr(e, "strerror", None) or e))
+                return
+            else:
+                self.win.notify_toast("%s added to Startup apps" % app.get_display_name())
+            self.reload()
+
+        dlg.connect("response", respond)
+        dlg.present(self.win)
 
     def _toggle(self):
         it = self._selected()

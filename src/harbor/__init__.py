@@ -5,5 +5,5 @@ writes that app's version into VERSION of the packaged copy.
 """
 
 FILES_VERSION = "0.5.62"
-TASKMGR_VERSION = "0.3.9"
+TASKMGR_VERSION = "0.3.10"
 VERSION = FILES_VERSION
