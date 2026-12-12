@@ -209,7 +209,12 @@ pub const SECURITY_PAGES: [(&str, Icon, &str); 5] = [
 /// Order matches Glint's `TWEAK_CATS` and the Win10 `Cat10::Advanced` list.
 pub const TWEAK_GROUPS: [(&str, &str, Icon, &str); 7] = [
     ("privacy", "Privacy", Icon::Shield, "tweaks-privacy"),
-    ("performance", "Performance", Icon::Power, "tweaks-performance"),
+    (
+        "performance",
+        "Performance",
+        Icon::Power,
+        "tweaks-performance",
+    ),
     ("updates", "Updates", Icon::Update, "tweaks-updates"),
     ("network", "Network", Icon::Globe, "tweaks-network"),
     ("services", "Services", Icon::System, "tweaks-services"),
@@ -501,25 +506,77 @@ impl Cat10 {
                 View::Page(Page::Accessibility),
             )],
             Cat10::Privacy => &[
-                ("Security & permissions", Icon::Shield, View::Page(Page::Privacy)),
-                ("Camera access", Icon::Image, View::Detail(Page::Privacy, Detail::Security(2))),
-                ("Network access", Icon::Wifi, View::Detail(Page::Privacy, Detail::Security(3))),
+                (
+                    "Security & permissions",
+                    Icon::Shield,
+                    View::Page(Page::Privacy),
+                ),
+                (
+                    "Camera access",
+                    Icon::Image,
+                    View::Detail(Page::Privacy, Detail::Security(2)),
+                ),
+                (
+                    "Network access",
+                    Icon::Wifi,
+                    View::Detail(Page::Privacy, Detail::Security(3)),
+                ),
             ],
             Cat10::Advanced => &[
                 ("Overview", Icon::Sparkle, View::Page(Page::Advanced)),
-                ("Privacy", Icon::Shield, View::Detail(Page::Advanced, Detail::TweakGroup(0))),
-                ("Performance", Icon::Power, View::Detail(Page::Advanced, Detail::TweakGroup(1))),
-                ("Updates", Icon::Update, View::Detail(Page::Advanced, Detail::TweakGroup(2))),
-                ("Network", Icon::Globe, View::Detail(Page::Advanced, Detail::TweakGroup(3))),
-                ("Services", Icon::System, View::Detail(Page::Advanced, Detail::TweakGroup(4))),
-                ("Startup", Icon::Clock, View::Detail(Page::Advanced, Detail::TweakGroup(5))),
-                ("Desktop", Icon::Display, View::Detail(Page::Advanced, Detail::TweakGroup(6))),
+                (
+                    "Privacy",
+                    Icon::Shield,
+                    View::Detail(Page::Advanced, Detail::TweakGroup(0)),
+                ),
+                (
+                    "Performance",
+                    Icon::Power,
+                    View::Detail(Page::Advanced, Detail::TweakGroup(1)),
+                ),
+                (
+                    "Updates",
+                    Icon::Update,
+                    View::Detail(Page::Advanced, Detail::TweakGroup(2)),
+                ),
+                (
+                    "Network",
+                    Icon::Globe,
+                    View::Detail(Page::Advanced, Detail::TweakGroup(3)),
+                ),
+                (
+                    "Services",
+                    Icon::System,
+                    View::Detail(Page::Advanced, Detail::TweakGroup(4)),
+                ),
+                (
+                    "Startup",
+                    Icon::Clock,
+                    View::Detail(Page::Advanced, Detail::TweakGroup(5)),
+                ),
+                (
+                    "Desktop",
+                    Icon::Display,
+                    View::Detail(Page::Advanced, Detail::TweakGroup(6)),
+                ),
             ],
             Cat10::Update => &[
                 ("Software Update", Icon::Update, View::Page(Page::Updates)),
-                ("Security", Icon::Shield, View::Detail(Page::Privacy, Detail::Security(0))),
-                ("Firmware updates", Icon::Update, View::Detail(Page::Privacy, Detail::Security(1))),
-                ("Virus scan", Icon::Search, View::Detail(Page::Privacy, Detail::Security(4))),
+                (
+                    "Security",
+                    Icon::Shield,
+                    View::Detail(Page::Privacy, Detail::Security(0)),
+                ),
+                (
+                    "Firmware updates",
+                    Icon::Update,
+                    View::Detail(Page::Privacy, Detail::Security(1)),
+                ),
+                (
+                    "Virus scan",
+                    Icon::Search,
+                    View::Detail(Page::Privacy, Detail::Security(4)),
+                ),
             ],
         }
     }

@@ -272,7 +272,11 @@ pub fn show(app: &mut App, ui: &mut Ui, pal: &Palette) {
 fn guard_summary(cfg: &Config) -> String {
     let names = |k: &[u16]| match k.len() {
         0 => "none".to_owned(),
-        1..=2 => k.iter().map(|&c| keys::any_label(c)).collect::<Vec<_>>().join(", "),
+        1..=2 => k
+            .iter()
+            .map(|&c| keys::any_label(c))
+            .collect::<Vec<_>>()
+            .join(", "),
         n => format!("{n} keys"),
     };
     let keys = match &cfg.stuck_keys {

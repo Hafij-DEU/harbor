@@ -12,7 +12,12 @@ struct C(u32, f32);
 
 impl C {
     fn skia(self) -> Color {
-        Color::from_rgba8((self.0 >> 16) as u8, (self.0 >> 8) as u8, self.0 as u8, (self.1 * 255.0).round() as u8)
+        Color::from_rgba8(
+            (self.0 >> 16) as u8,
+            (self.0 >> 8) as u8,
+            self.0 as u8,
+            (self.1 * 255.0).round() as u8,
+        )
     }
     fn with(self, a: f32) -> Color {
         C(self.0, self.1 * a).skia()
@@ -85,7 +90,13 @@ const FAN: [((f32, f32), f32, f32); 8] = [
 
 fn box_pass(src: &[u8], dst: &mut [u8], w: usize, h: usize, r: usize, horizontal: bool) {
     let (len, lines) = if horizontal { (w, h) } else { (h, w) };
-    let idx = |line: usize, i: usize| if horizontal { (line * w + i) * 4 } else { (i * w + line) * 4 };
+    let idx = |line: usize, i: usize| {
+        if horizontal {
+            (line * w + i) * 4
+        } else {
+            (i * w + line) * 4
+        }
+    };
     let div = (2 * r + 1) as u32;
     for line in 0..lines {
         let mut sum = [0u32; 4];
@@ -132,15 +143,39 @@ fn shadow(canvas: &mut Pixmap, path: &Path, color: Color, blur_px: f32, dy: f32)
     let pad = (blur_px * 2.0).ceil() + 2.0;
     let b = path.bounds();
     let (x0, y0) = ((b.left() - pad).floor(), (b.top() - pad + dy).floor());
-    let (lw, lh) = ((b.width() + 2.0 * pad).ceil() as u32, (b.height() + 2.0 * pad).ceil() as u32);
-    let Some(mut layer) = Pixmap::new(lw, lh) else { return };
-    layer.fill_path(path, &solid(color), FillRule::Winding, Transform::from_translate(-x0, -y0 + dy), None);
+    let (lw, lh) = (
+        (b.width() + 2.0 * pad).ceil() as u32,
+        (b.height() + 2.0 * pad).ceil() as u32,
+    );
+    let Some(mut layer) = Pixmap::new(lw, lh) else {
+        return;
+    };
+    layer.fill_path(
+        path,
+        &solid(color),
+        FillRule::Winding,
+        Transform::from_translate(-x0, -y0 + dy),
+        None,
+    );
     blur(&mut layer, blur_px);
-    canvas.draw_pixmap(x0 as i32, y0 as i32, layer.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    canvas.draw_pixmap(
+        x0 as i32,
+        y0 as i32,
+        layer.as_ref(),
+        &PixmapPaint::default(),
+        Transform::identity(),
+        None,
+    );
 }
 
 fn gradient(a: (f32, f32), b: (f32, f32), stops: Vec<GradientStop>) -> Option<Shader<'static>> {
-    LinearGradient::new(Point::from_xy(a.0, a.1), Point::from_xy(b.0, b.1), stops, SpreadMode::Pad, Transform::identity())
+    LinearGradient::new(
+        Point::from_xy(a.0, a.1),
+        Point::from_xy(b.0, b.1),
+        stops,
+        SpreadMode::Pad,
+        Transform::identity(),
+    )
 }
 
 /// Renders the wallpaper; `None` only for an impossible size.
@@ -150,20 +185,51 @@ pub fn render_petals(w: u32, h: u32, dark: bool) -> Option<Pixmap> {
     let s = (wf / DESIGN_W).max(hf / DESIGN_H);
     let mut c = Pixmap::new(w, h)?;
     let full = Rect::from_xywh(0.0, 0.0, wf, hf)?;
-    let bg = gradient((0.0, 0.0), (wf, hf), vec![GradientStop::new(0.0, l.bg.0.skia()), GradientStop::new(1.0, l.bg.1.skia())])?;
-    c.fill_rect(full, &Paint { shader: bg, anti_alias: true, ..Default::default() }, Transform::identity(), None);
+    let bg = gradient(
+        (0.0, 0.0),
+        (wf, hf),
+        vec![
+            GradientStop::new(0.0, l.bg.0.skia()),
+            GradientStop::new(1.0, l.bg.1.skia()),
+        ],
+    )?;
+    c.fill_rect(
+        full,
+        &Paint {
+            shader: bg,
+            anti_alias: true,
+            ..Default::default()
+        },
+        Transform::identity(),
+        None,
+    );
     if let Some(glow) = RadialGradient::new(
         Point::from_xy(1450.0 * s, 760.0 * s),
         Point::from_xy(1450.0 * s, 760.0 * s),
         0.42 * wf,
-        vec![GradientStop::new(0.0, l.glow.skia()), GradientStop::new(1.0, l.glow.with(0.0))],
+        vec![
+            GradientStop::new(0.0, l.glow.skia()),
+            GradientStop::new(1.0, l.glow.with(0.0)),
+        ],
         SpreadMode::Pad,
         Transform::identity(),
     ) {
-        c.fill_rect(full, &Paint { shader: glow, anti_alias: true, ..Default::default() }, Transform::identity(), None);
+        c.fill_rect(
+            full,
+            &Paint {
+                shader: glow,
+                anti_alias: true,
+                ..Default::default()
+            },
+            Transform::identity(),
+            None,
+        );
     }
 
-    let rim = Stroke { width: (1.6 * wf / DESIGN_W).max(1.0), ..Default::default() };
+    let rim = Stroke {
+        width: (1.6 * wf / DESIGN_W).max(1.0),
+        ..Default::default()
+    };
     let (bx, by) = (BASE.0 * s, BASE.1 * s);
     for (i, &((tx, ty), width, bend)) in FAN.iter().enumerate() {
         let (tx, ty) = (tx * s, ty * s);
@@ -188,9 +254,22 @@ pub fn render_petals(w: u32, h: u32, dark: bool) -> Option<Pixmap> {
         if let Some(body) = gradient(
             (bx, by),
             (tx, ty),
-            vec![GradientStop::new(0.0, base.with(l.blade_alpha.0)), GradientStop::new(1.0, tip.with(l.blade_alpha.1))],
+            vec![
+                GradientStop::new(0.0, base.with(l.blade_alpha.0)),
+                GradientStop::new(1.0, tip.with(l.blade_alpha.1)),
+            ],
         ) {
-            c.fill_path(&path, &Paint { shader: body, anti_alias: true, ..Default::default() }, FillRule::Winding, Transform::identity(), None);
+            c.fill_path(
+                &path,
+                &Paint {
+                    shader: body,
+                    anti_alias: true,
+                    ..Default::default()
+                },
+                FillRule::Winding,
+                Transform::identity(),
+                None,
+            );
         }
         // Side light: lit edge, soft fold, shaded edge.
         let (mx, my) = (bx + dx * 0.55 + nx * bd, by + dy * 0.55 + ny * bd);
@@ -205,9 +284,25 @@ pub fn render_petals(w: u32, h: u32, dark: bool) -> Option<Pixmap> {
                 GradientStop::new(1.0, l.dark.with(1.0)),
             ],
         ) {
-            c.fill_path(&path, &Paint { shader: light, anti_alias: true, ..Default::default() }, FillRule::Winding, Transform::identity(), None);
+            c.fill_path(
+                &path,
+                &Paint {
+                    shader: light,
+                    anti_alias: true,
+                    ..Default::default()
+                },
+                FillRule::Winding,
+                Transform::identity(),
+                None,
+            );
         }
-        c.stroke_path(&path, &solid(l.rim.skia()), &rim, Transform::identity(), None);
+        c.stroke_path(
+            &path,
+            &solid(l.rim.skia()),
+            &rim,
+            Transform::identity(),
+            None,
+        );
     }
 
     // Grain hides banding in the soft gradients.
@@ -238,7 +333,8 @@ pub fn write_petal_wallpapers(w: u32, h: u32) -> Result<(String, String), String
         let path = format!("{dir}/{name}");
         let tmp = format!("{path}.tmp");
         let pix = render_petals(w, h, dark).ok_or("Could not draw the wallpaper")?;
-        pix.save_png(&tmp).map_err(|e| format!("Could not save {path}: {e}"))?;
+        pix.save_png(&tmp)
+            .map_err(|e| format!("Could not save {path}: {e}"))?;
         std::fs::rename(&tmp, &path).map_err(|e| format!("Could not save {path}: {e}"))?;
         out.push(path);
     }

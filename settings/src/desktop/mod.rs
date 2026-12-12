@@ -291,7 +291,11 @@ fn show(app: &mut App, ui: &mut Ui, only: Option<usize>) {
 /// the whole Desktop page), for "Restore Ubuntu defaults".
 pub(crate) fn reset_keys(only: Option<usize>) -> Vec<(&'static str, &'static str)> {
     let names: Vec<&str> = match only {
-        None => SECTIONS.iter().chain(FUSION_GROUPS.iter()).copied().collect(),
+        None => SECTIONS
+            .iter()
+            .chain(FUSION_GROUPS.iter())
+            .copied()
+            .collect(),
         Some(i) if i < SECTIONS.len() => vec![SECTIONS[i]],
         Some(i) if i > FUSION_INDEX && i <= FUSION_INDEX + FUSION_GROUPS.len() => {
             vec![FUSION_GROUPS[i - FUSION_INDEX - 1]]

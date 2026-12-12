@@ -13,9 +13,9 @@ mod info;
 mod input;
 mod keyboard;
 mod network;
+pub mod petals;
 mod power;
 mod privacy;
-pub mod petals;
 mod time_language;
 mod updates;
 

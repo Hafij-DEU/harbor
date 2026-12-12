@@ -15,7 +15,6 @@
 //! `system::*` never touches egui.
 
 mod advanced;
-mod security;
 mod app;
 mod cleaner;
 mod desktop;
@@ -27,6 +26,7 @@ mod jobview;
 #[allow(dead_code)] // parts are used only by the harbor-keyboardd service
 mod keyboard;
 mod pages;
+mod security;
 mod system;
 mod theme;
 mod welcome;

@@ -377,7 +377,11 @@ pub fn triad(rgb: [u8; 3]) -> [[u8; 3]; 3] {
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     let mut l = (max + min) / 2.0;
     let d = max - min;
-    let mut s = if d == 0.0 { 0.0 } else { d / (1.0 - (2.0 * l - 1.0).abs()) };
+    let mut s = if d == 0.0 {
+        0.0
+    } else {
+        d / (1.0 - (2.0 * l - 1.0).abs())
+    };
     let h = if d == 0.0 {
         0.0
     } else if max == r {

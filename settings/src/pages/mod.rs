@@ -35,7 +35,6 @@ use crate::theme::{regular, semibold, with_alpha, Palette};
 use crate::widgets::{self, ROW_PAD};
 
 pub use about::*;
-pub use ubuntu_defaults::ubuntu_defaults;
 pub use accessibility::*;
 pub use accounts::*;
 pub use apps::*;
@@ -56,6 +55,7 @@ pub use sound::*;
 pub use storage::*;
 pub use system_page::*;
 pub use time_language::*;
+pub use ubuntu_defaults::ubuntu_defaults;
 pub use updates::*;
 
 fn spacer(ui: &mut Ui, h: f32) {

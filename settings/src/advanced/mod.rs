@@ -50,8 +50,10 @@ fn run(prefix: &[&str], args: &[String]) -> (bool, String) {
 }
 
 pub(crate) fn shared<T: Default + Send + 'static>(ui: &Ui, key: &str) -> Arc<Mutex<T>> {
-    ui.ctx()
-        .data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<T>>>(Id::new(key)).clone())
+    ui.ctx().data_mut(|d| {
+        d.get_temp_mut_or_default::<Arc<Mutex<T>>>(Id::new(key))
+            .clone()
+    })
 }
 
 pub(crate) fn faint(ui: &mut Ui, pal: &Palette, text: &str) {
@@ -171,7 +173,11 @@ fn apply_tweaks(state: Arc<Mutex<TweakState>>, ctx: egui::Context) {
         let mut root = vec!["root".to_owned()];
         for t in st.tweaks.iter().filter(|t| t.want != t.applied) {
             if t.root {
-                let verb = if t.want { "tweak-apply" } else { "tweak-revert" };
+                let verb = if t.want {
+                    "tweak-apply"
+                } else {
+                    "tweak-revert"
+                };
                 root.push(format!("{verb}:{}", t.id));
             } else {
                 let verb = if t.want { "apply" } else { "revert" };
@@ -255,7 +261,10 @@ pub fn advanced_group(app: &mut App, ui: &mut Ui, group: Option<u8>) {
     let mut reload = false;
     ui.horizontal(|ui| {
         let label = if pending > 0 {
-            format!("Apply {pending} change{}", if pending == 1 { "" } else { "s" })
+            format!(
+                "Apply {pending} change{}",
+                if pending == 1 { "" } else { "s" }
+            )
         } else {
             "Apply".to_owned()
         };
@@ -414,7 +423,16 @@ pub fn advanced_group(app: &mut App, ui: &mut Ui, group: Option<u8>) {
                 }
                 let title = t.title.clone();
                 let (risk, why) = (t.risk.clone(), t.why.clone());
-                widgets::risk_row(ui, &pal, None, &title, &sub, &risk, &why, Right::Switch(&mut t.want));
+                widgets::risk_row(
+                    ui,
+                    &pal,
+                    None,
+                    &title,
+                    &sub,
+                    &risk,
+                    &why,
+                    Right::Switch(&mut t.want),
+                );
             }
         });
         ui.add_space(12.0);
@@ -693,7 +711,9 @@ pub fn advanced_network(app: &mut App, ui: &mut Ui) {
 /// Tweaks turned on in `group` (None: every group).
 pub(crate) fn applied_count(ui: &Ui, group: Option<u8>) -> usize {
     let state = shared::<TweakState>(ui, "harbor-advanced-tweaks");
-    let cat = group.and_then(|i| crate::app::TWEAK_GROUPS.get(i as usize)).map(|g| g.0);
+    let cat = group
+        .and_then(|i| crate::app::TWEAK_GROUPS.get(i as usize))
+        .map(|g| g.0);
     let st = state.lock().unwrap();
     st.tweaks
         .iter()
@@ -705,14 +725,20 @@ pub(crate) fn applied_count(ui: &Ui, group: Option<u8>) -> usize {
 /// `group` (None: all), through the normal Apply path. Returns how many.
 pub(crate) fn reset_to_ubuntu(ui: &Ui, group: Option<u8>) -> usize {
     let state = shared::<TweakState>(ui, "harbor-advanced-tweaks");
-    let cat = group.and_then(|i| crate::app::TWEAK_GROUPS.get(i as usize)).map(|g| g.0);
+    let cat = group
+        .and_then(|i| crate::app::TWEAK_GROUPS.get(i as usize))
+        .map(|g| g.0);
     let n = {
         let mut st = state.lock().unwrap();
         if st.busy {
             return 0;
         }
         let mut n = 0;
-        for t in st.tweaks.iter_mut().filter(|t| cat.is_none_or(|c| t.cat == c)) {
+        for t in st
+            .tweaks
+            .iter_mut()
+            .filter(|t| cat.is_none_or(|c| t.cat == c))
+        {
             t.want = false;
             if t.applied {
                 n += 1;

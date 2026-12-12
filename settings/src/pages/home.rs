@@ -54,7 +54,11 @@ pub(crate) fn home_extras(cat: crate::app::Cat10) -> &'static [(&'static str, Ic
         ],
         Cat10::Advanced => &[
             ("Privacy tweaks", Icon::Shield, View::Page(Page::Advanced)),
-            ("Services & startup", Icon::Power, View::Page(Page::Advanced)),
+            (
+                "Services & startup",
+                Icon::Power,
+                View::Page(Page::Advanced),
+            ),
         ],
         Cat10::Update => &[
             ("Available updates", Icon::Update, View::Page(Page::Updates)),

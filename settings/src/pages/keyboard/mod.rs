@@ -36,7 +36,11 @@ fn keycap(ui: &mut Ui, text: &str, color: egui::Color32) {
         .corner_radius(6)
         .inner_margin(egui::Margin::symmetric(9, 3))
         .show(ui, |ui| {
-            ui.label(egui::RichText::new(text).size(13.5).color(egui::Color32::WHITE));
+            ui.label(
+                egui::RichText::new(text)
+                    .size(13.5)
+                    .color(egui::Color32::WHITE),
+            );
         });
 }
 

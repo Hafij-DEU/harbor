@@ -365,10 +365,13 @@ pub(crate) enum Choice {
 /// whole desktop ("Global"), for every Harbor app, and for each app. A
 /// scope can follow the one above it or have its own values.
 /// Ready-made glass looks (Settings › Personalisation › Glass effects).
-pub(crate) const GLASS_PRESETS: [(&str, &str); 13] = [
+pub(crate) const GLASS_PRESETS: [(&str, &str); 14] = [
     // Daily Routine Planner look (PLANNER-SPEC.md): violet glass cards on a
     // lavender backdrop, indigo accent; opacity 100 keeps windows solid.
     ("Lumina Glass", "effect=STRONG,material=GLASS,style=PLANNER,opacity=100,rim=true,glare=false,shadow=true,light-follows=false,style-strength=100,shine-strength=60,rim-strength=100,glare-strength=100,shadow-strength=100,light-strength=100"),
+    // Lumina Blush: see-through frosted glass over the wallpaper (Fusion
+    // Desk paints it as a thin white veil on a blur), rose accent.
+    ("Blush Glass", "effect=STRONG,material=GLASS,style=PLANNER,opacity=100,rim=true,glare=false,shadow=true,light-follows=false,style-strength=100,shine-strength=60,rim-strength=100,glare-strength=100,shadow-strength=100,light-strength=100,lumina=COLOURFUL,lumina-colours=BLUSH"),
     // The owner's Fusion Desk setup of 2026-11-19.
     ("Fusion Desk", "effect=SOFT,material=GLOSS,style=FROSTED,opacity=40,rim=true,glare=true,shadow=false,light-follows=false,style-strength=100,shine-strength=100,rim-strength=100,glare-strength=100,shadow-strength=100,light-strength=100"),
     ("Liquid", "effect=STRONG,material=GLOSS,style=CLEAR,opacity=55,rim=true,glare=true,shadow=true,light-follows=true,style-strength=100,shine-strength=80,rim-strength=160,glare-strength=120,shadow-strength=70,light-strength=130"),
@@ -467,18 +470,29 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                 "Start from a ready-made look; fine-tune it in Advanced settings",
                 |ui| {
                     for (name, text) in GLASS_PRESETS {
-                        // a preset keeps the Lumina options (style, colours)
-                        let preset = crate::theme::Glass {
-                            lumina: values.lumina,
-                            lumina_colours: values.lumina_colours,
-                            lumina_colour: values.lumina_colour,
-                            lumina_intensity: values.lumina_intensity,
-                            ..crate::theme::Glass::from_text(text)
+                        // a preset keeps the Lumina options (style, colours),
+                        // except one that names its own (Blush Glass)
+                        let preset = if text.contains("lumina=") {
+                            crate::theme::Glass::from_text(text)
+                        } else {
+                            crate::theme::Glass {
+                                lumina: values.lumina,
+                                lumina_colours: values.lumina_colours,
+                                lumina_colour: values.lumina_colour,
+                                lumina_intensity: values.lumina_intensity,
+                                ..crate::theme::Glass::from_text(text)
+                            }
                         };
                         // Lumina Glass stays lit while its style is on, even
                         // after fine-tuning, so its options card below has a parent
+                        let blush = |g: &crate::theme::Glass| {
+                            g.lumina == crate::theme::LuminaStyle::Colourful
+                                && g.lumina_colours == crate::theme::LuminaColours::Blush
+                        };
                         let on = if preset.style == GlassStyle::Planner {
-                            values.on() && values.style == GlassStyle::Planner
+                            values.on()
+                                && values.style == GlassStyle::Planner
+                                && blush(&values) == text.contains("lumina=")
                         } else {
                             values.to_text() == preset.to_text()
                         };

@@ -423,7 +423,11 @@ fn planner_card(pal: &Palette, rect: Rect, corner: u8, color: Color32) -> egui::
     }
     if pal.glass.shadow && ds > 0.0 && !flat_control {
         let (cr, cg, cb) = if dark { (0, 0, 0) } else { (76, 61, 180) };
-        for (grow, dy, a) in [(12.0_f32, 8.0_f32, 0.035), (6.0, 4.0, 0.05), (1.5, 1.5, 0.06)] {
+        for (grow, dy, a) in [
+            (12.0_f32, 8.0_f32, 0.035),
+            (6.0, 4.0, 0.05),
+            (1.5, 1.5, 0.06),
+        ] {
             let a = a * ds * if dark { 2.6 } else { 1.0 };
             shapes.push(egui::Shape::rect_filled(
                 rect.translate(Vec2::new(0.0, dy)).expand(grow),
@@ -440,16 +444,25 @@ fn planner_card(pal: &Palette, rect: Rect, corner: u8, color: Color32) -> egui::
             (false, false) => (0.62, 0.30),
             (false, true) => (0.42, 0.42),
         };
-        shapes.push(rounded_rows(rect, r, rect.top(), rect.bottom(), &[(0.0, wa(t)), (1.0, wa(b))]));
+        shapes.push(rounded_rows(
+            rect,
+            r,
+            rect.top(),
+            rect.bottom(),
+            &[(0.0, wa(t)), (1.0, wa(b))],
+        ));
         shapes.push(egui::Shape::rect_stroke(
             rect.shrink(0.5),
             corner,
-            egui::Stroke::new(1.0, wa(match (dark, soft) {
-                (true, false) => 0.13,
-                (true, true) => 0.06,
-                (false, false) => 0.85,
-                (false, true) => 0.40,
-            })),
+            egui::Stroke::new(
+                1.0,
+                wa(match (dark, soft) {
+                    (true, false) => 0.13,
+                    (true, true) => 0.06,
+                    (false, false) => 0.85,
+                    (false, true) => 0.40,
+                }),
+            ),
             egui::StrokeKind::Inside,
         ));
     }
@@ -457,14 +470,20 @@ fn planner_card(pal: &Palette, rect: Rect, corner: u8, color: Color32) -> egui::
     let inset = r.max(4.0);
     if rect.width() > inset * 2.0 + 4.0 {
         shapes.push(egui::Shape::line_segment(
-            [egui::pos2(rect.left() + inset, rect.top() + 1.0), egui::pos2(rect.right() - inset, rect.top() + 1.0)],
-            egui::Stroke::new(1.0, wa(match (colourful, dark, soft) {
-                (true, _, _) => 0.30,
-                (false, true, false) => 0.18,
-                (false, true, true) => 0.0,
-                (false, false, false) => 0.95,
-                (false, false, true) => 0.0,
-            })),
+            [
+                egui::pos2(rect.left() + inset, rect.top() + 1.0),
+                egui::pos2(rect.right() - inset, rect.top() + 1.0),
+            ],
+            egui::Stroke::new(
+                1.0,
+                wa(match (colourful, dark, soft) {
+                    (true, _, _) => 0.30,
+                    (false, true, false) => 0.18,
+                    (false, true, true) => 0.0,
+                    (false, false, false) => 0.95,
+                    (false, false, true) => 0.0,
+                }),
+            ),
         ));
     }
     egui::Shape::Vec(shapes)
@@ -494,13 +513,31 @@ pub fn planner_backdrop(painter: &egui::Painter, rect: Rect, pal: &Palette, corn
             let m = |i: usize| (base[i] + (col[i] as f32 - base[i]) * t * k).round() as u8;
             c(m(0), m(1), m(2))
         };
-        vec![(0.0, mix(cols[0], amt[0])), (0.5, mix(cols[1], amt[1])), (1.0, mix(cols[2], amt[2]))]
+        vec![
+            (0.0, mix(cols[0], amt[0])),
+            (0.5, mix(cols[1], amt[1])),
+            (1.0, mix(cols[2], amt[2])),
+        ]
     } else if dark {
-        vec![(0.0, c(26, 21, 51)), (0.5, c(27, 31, 69)), (1.0, c(20, 26, 58))]
+        vec![
+            (0.0, c(26, 21, 51)),
+            (0.5, c(27, 31, 69)),
+            (1.0, c(20, 26, 58)),
+        ]
     } else {
-        vec![(0.0, c(232, 218, 255)), (0.5, c(220, 224, 255)), (1.0, c(203, 220, 255))]
+        vec![
+            (0.0, c(232, 218, 255)),
+            (0.5, c(220, 224, 255)),
+            (1.0, c(203, 220, 255)),
+        ]
     };
-    painter.add(rounded_rows(rect, corner, rect.top(), rect.bottom(), &stops));
+    painter.add(rounded_rows(
+        rect,
+        corner,
+        rect.top(),
+        rect.bottom(),
+        &stops,
+    ));
 }
 
 /// True when a glass style is on.
@@ -593,7 +630,17 @@ pub fn row(
     subtitle: &str,
     right: Right<'_>,
 ) -> RowOutcome {
-    row_impl(ui, pal, accent, Some(icon), None, title, subtitle, right, None)
+    row_impl(
+        ui,
+        pal,
+        accent,
+        Some(icon),
+        None,
+        title,
+        subtitle,
+        right,
+        None,
+    )
 }
 
 /// A row whose leading tile is the application's real icon when one is
@@ -628,7 +675,9 @@ pub fn info_row(
     subtitle: &str,
     right: Right<'_>,
 ) -> RowOutcome {
-    row_impl(ui, pal, pal.accent, None, None, title, subtitle, right, None)
+    row_impl(
+        ui, pal, pal.accent, None, None, title, subtitle, right, None,
+    )
 }
 
 /// Risk level of a setting: green safe, orange warning, red critical.
@@ -774,7 +823,9 @@ fn row_impl(
     if let Some((level, why)) = risk {
         let color = risk_color(level);
         let word = risk_label(level);
-        let galley = ui.painter().layout_no_wrap(word.to_owned(), regular(10.5), color);
+        let galley = ui
+            .painter()
+            .layout_no_wrap(word.to_owned(), regular(10.5), color);
         let pill = Rect::from_min_size(
             Pos2::new(title_rect.right() + 8.0, title_y - 8.0),
             Vec2::new(galley.size().x + 16.0, 16.0),

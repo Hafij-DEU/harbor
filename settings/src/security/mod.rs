@@ -54,7 +54,10 @@ fn cmd(root: bool, args: &[String]) -> Command {
 }
 
 fn load(state: &State, ctx: &egui::Context, mode: &str, args: &[&str]) {
-    let key = std::iter::once(mode).chain(args.iter().copied()).collect::<Vec<_>>().join("-");
+    let key = std::iter::once(mode)
+        .chain(args.iter().copied())
+        .collect::<Vec<_>>()
+        .join("-");
     {
         let mut st = state.lock().unwrap();
         st.loading += 1;
@@ -115,14 +118,22 @@ fn act(state: &State, ctx: &egui::Context, root: bool, args: Vec<String>, reload
                 match status {
                     Some(0) => true,
                     Some(126) | Some(127) if root => {
-                        state.lock().unwrap().log.push("Cancelled: no administrator rights given.".into());
+                        state
+                            .lock()
+                            .unwrap()
+                            .log
+                            .push("Cancelled: no administrator rights given.".into());
                         false
                     }
                     _ => false,
                 }
             }
             Err(e) => {
-                state.lock().unwrap().log.push(format!("could not start: {e}"));
+                state
+                    .lock()
+                    .unwrap()
+                    .log
+                    .push(format!("could not start: {e}"));
                 false
             }
         };
@@ -151,12 +162,17 @@ fn b(v: &Value, k: &str) -> bool {
 }
 
 fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
-    v.get(k).and_then(Value::as_array).map_or(&[], Vec::as_slice)
+    v.get(k)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
 }
 
 /// Load a page's data once (again after an action asked for a reload).
 fn ensure(state: &State, ui: &Ui, mode: &str, args: &[&str]) {
-    let key = std::iter::once(mode).chain(args.iter().copied()).collect::<Vec<_>>().join("-");
+    let key = std::iter::once(mode)
+        .chain(args.iter().copied())
+        .collect::<Vec<_>>()
+        .join("-");
     let fresh = state.lock().unwrap().started.insert(key);
     if fresh {
         load(state, ui.ctx(), mode, args);
@@ -179,7 +195,11 @@ fn legend(ui: &mut Ui) {
         ui.add_space(10.0);
         widgets::risk_chip(ui, "warning", "Warning: something stops working");
         ui.add_space(10.0);
-        widgets::risk_chip(ui, "critical", "Critical: weakens security or can lose data");
+        widgets::risk_chip(
+            ui,
+            "critical",
+            "Critical: weakens security or can lose data",
+        );
     });
     ui.add_space(8.0);
 }
@@ -229,7 +249,11 @@ fn confirm_card(app: &App, ui: &mut Ui, state: &State) {
             .font(regular(14.0))
             .color(color),
         );
-        ui.label(egui::RichText::new(&text).font(regular(12.5)).color(pal.text));
+        ui.label(
+            egui::RichText::new(&text)
+                .font(regular(12.5))
+                .color(pal.text),
+        );
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             go = widgets::button(ui, &pal, color, "Continue", None).clicked();
@@ -311,7 +335,16 @@ fn overview(app: &mut App, ui: &mut Ui, state: &State) {
         _ => "This PC is protected",
     };
     widgets::card(ui, &pal, |ui| {
-        widgets::risk_row(ui, &pal, Some(Icon::Shield), summary, "", worst, "", Right::None);
+        widgets::risk_row(
+            ui,
+            &pal,
+            Some(Icon::Shield),
+            summary,
+            "",
+            worst,
+            "",
+            Right::None,
+        );
     });
     ui.add_space(12.0);
     widgets::section_label(ui, &pal, "Protection areas");
@@ -322,7 +355,11 @@ fn overview(app: &mut App, ui: &mut Ui, state: &State) {
                 widgets::divider(ui, &pal);
             }
             let action = s(t, "action");
-            let right = if action.is_empty() { Right::None } else { Right::Chevron };
+            let right = if action.is_empty() {
+                Right::None
+            } else {
+                Right::Chevron
+            };
             let icon = match s(t, "id").as_str() {
                 "firewall" | "opensnitch" => Icon::Globe,
                 "updates" | "firmware" => Icon::Update,
@@ -397,8 +434,14 @@ fn firmware(app: &mut App, ui: &mut Ui, state: &State) {
             run_now(state, ui, false, &["fw-refresh"]);
         }
         if !updates.is_empty()
-            && widgets::button(ui, &pal, widgets::risk_color("warning"), "Install all", None)
-                .clicked()
+            && widgets::button(
+                ui,
+                &pal,
+                widgets::risk_color("warning"),
+                "Install all",
+                None,
+            )
+            .clicked()
         {
             ask(
                 state,
@@ -416,7 +459,10 @@ fn firmware(app: &mut App, ui: &mut Ui, state: &State) {
         ui,
         &pal,
         &match age {
-            Some(d) => format!("Update list downloaded {d} day{} ago.", if d == 1 { "" } else { "s" }),
+            Some(d) => format!(
+                "Update list downloaded {d} day{} ago.",
+                if d == 1 { "" } else { "s" }
+            ),
             None => "Update list never downloaded: press Check for updates.".to_owned(),
         },
     );
@@ -424,7 +470,16 @@ fn firmware(app: &mut App, ui: &mut Ui, state: &State) {
     widgets::section_label(ui, &pal, "Available updates");
     widgets::card(ui, &pal, |ui| {
         if updates.is_empty() {
-            widgets::risk_row(ui, &pal, Some(Icon::Check), "All firmware is up to date", "", "safe", "", Right::None);
+            widgets::risk_row(
+                ui,
+                &pal,
+                Some(Icon::Check),
+                "All firmware is up to date",
+                "",
+                "safe",
+                "",
+                Right::None,
+            );
         }
         for (n, u) in updates.iter().enumerate() {
             if n > 0 {
@@ -452,8 +507,16 @@ fn firmware(app: &mut App, ui: &mut Ui, state: &State) {
             let sub = format!(
                 "{} · version {}{}",
                 s(d, "vendor"),
-                if s(d, "version").is_empty() { "?".into() } else { s(d, "version") },
-                if b(d, "updatable") { " · can be updated" } else { "" }
+                if s(d, "version").is_empty() {
+                    "?".into()
+                } else {
+                    s(d, "version")
+                },
+                if b(d, "updatable") {
+                    " · can be updated"
+                } else {
+                    ""
+                }
             );
             widgets::info_row(ui, &pal, &s(d, "name"), &sub, Right::None);
         }
@@ -487,7 +550,11 @@ fn app_rows(app: &App, ui: &mut Ui, state: &State, data: &Value, iface: &str) {
             };
             // Apps built without internet (e.g. Fonts) are not a problem.
             let by_design = iface == "network" && !was && !b(a, "network_default");
-            let why = if by_design { "Has no internet by design." } else { why };
+            let why = if by_design {
+                "Has no internet by design."
+            } else {
+                why
+            };
             let level = if was || by_design { "safe" } else { "warning" };
             let sub = format!(
                 "{} · {id}{}",
@@ -497,7 +564,11 @@ fn app_rows(app: &App, ui: &mut Ui, state: &State, data: &Value, iface: &str) {
             let out = widgets::risk_row(
                 ui,
                 &pal,
-                Some(if iface == "camera" { Icon::Image } else { Icon::Globe }),
+                Some(if iface == "camera" {
+                    Icon::Image
+                } else {
+                    Icon::Globe
+                }),
                 &s(a, "name"),
                 &sub,
                 level,
@@ -506,10 +577,19 @@ fn app_rows(app: &App, ui: &mut Ui, state: &State, data: &Value, iface: &str) {
             );
             if out.toggled() {
                 if kind == "snap" {
-                    let op = if on { "snap-connect" } else { "snap-disconnect" };
+                    let op = if on {
+                        "snap-connect"
+                    } else {
+                        "snap-disconnect"
+                    };
                     run_now(state, ui, true, &[op, &id, iface]);
                 } else {
-                    run_now(state, ui, false, &["flatpak-set", &id, iface, if on { "allow" } else { "deny" }]);
+                    run_now(
+                        state,
+                        ui,
+                        false,
+                        &["flatpak-set", &id, iface, if on { "allow" } else { "deny" }],
+                    );
                 }
             }
         }
@@ -547,11 +627,20 @@ fn camera(app: &mut App, ui: &mut Ui, state: &State) {
             "Let apps use the camera",
             "GNOME privacy switch; respected by Flatpak/portal apps and the GNOME apps",
             "safe",
-            if soft_was { "" } else { "Apps that ask through GNOME get no camera." },
+            if soft_was {
+                ""
+            } else {
+                "Apps that ask through GNOME get no camera."
+            },
             Right::Switch(&mut soft),
         );
         if out.toggled() {
-            run_now(state, ui, false, &["camera-soft", if soft { "on" } else { "off" }]);
+            run_now(
+                state,
+                ui,
+                false,
+                &["camera-soft", if soft { "on" } else { "off" }],
+            );
         }
         widgets::divider(ui, &pal);
         let drv_was = b(&cam, "driver_off");
@@ -567,7 +656,16 @@ fn camera(app: &mut App, ui: &mut Ui, state: &State) {
             Right::Switch(&mut drv),
         );
         if out.toggled() {
-            run_now(state, ui, true, &[if drv { "camera-driver-off" } else { "camera-driver-on" }]);
+            run_now(
+                state,
+                ui,
+                true,
+                &[if drv {
+                    "camera-driver-off"
+                } else {
+                    "camera-driver-on"
+                }],
+            );
         }
     });
     ui.add_space(12.0);
@@ -633,7 +731,12 @@ fn network(app: &mut App, ui: &mut Ui, state: &State) {
             Right::Switch(&mut wifi),
         );
         if out.toggled() {
-            run_now(state, ui, false, &["net-whole", "wifi", if wifi { "on" } else { "off" }]);
+            run_now(
+                state,
+                ui,
+                false,
+                &["net-whole", "wifi", if wifi { "on" } else { "off" }],
+            );
         }
     });
     ui.add_space(12.0);
@@ -665,13 +768,30 @@ fn network(app: &mut App, ui: &mut Ui, state: &State) {
                 &pal,
                 Some(Icon::Shield),
                 "OpenSnitch app firewall",
-                if running { "Running: new connections ask first" } else { "Stopped" },
+                if running {
+                    "Running: new connections ask first"
+                } else {
+                    "Stopped"
+                },
                 if running { "safe" } else { "warning" },
-                if running { "" } else { "Deb apps can connect anywhere without asking." },
+                if running {
+                    ""
+                } else {
+                    "Deb apps can connect anywhere without asking."
+                },
                 Right::Switch(&mut on),
             );
             if out.toggled() {
-                run_now(state, ui, true, &[if on { "opensnitch-start" } else { "opensnitch-stop" }]);
+                run_now(
+                    state,
+                    ui,
+                    true,
+                    &[if on {
+                        "opensnitch-start"
+                    } else {
+                        "opensnitch-stop"
+                    }],
+                );
             }
             widgets::divider(ui, &pal);
             if widgets::row(
@@ -737,8 +857,14 @@ fn virus(app: &mut App, ui: &mut Ui, state: &State) {
     widgets::section_label(ui, &pal, "Definitions");
     widgets::card(ui, &pal, |ui| {
         let (level, why) = match age {
-            None => ("critical", "No virus definitions yet: scans cannot run. Update now."),
-            Some(d) if d > 7 => ("warning", "Definitions are over a week old; new threats are missed."),
+            None => (
+                "critical",
+                "No virus definitions yet: scans cannot run. Update now.",
+            ),
+            Some(d) if d > 7 => (
+                "warning",
+                "Definitions are over a week old; new threats are missed.",
+            ),
             _ => ("safe", ""),
         };
         let sub = match age {
@@ -835,7 +961,16 @@ fn virus(app: &mut App, ui: &mut Ui, state: &State) {
         widgets::section_label(ui, &pal, &format!("Last scan · {}", s(&last, "when")));
         widgets::card(ui, &pal, |ui| {
             if threats.is_empty() {
-                widgets::risk_row(ui, &pal, Some(Icon::Check), "No threats found", "", "safe", "", Right::None);
+                widgets::risk_row(
+                    ui,
+                    &pal,
+                    Some(Icon::Check),
+                    "No threats found",
+                    "",
+                    "safe",
+                    "",
+                    Right::None,
+                );
             }
             for (n, t) in threats.iter().enumerate() {
                 if n > 0 {
@@ -882,7 +1017,13 @@ fn virus(app: &mut App, ui: &mut Ui, state: &State) {
                     widgets::divider(ui, &pal);
                 }
                 let file = s(q, "file");
-                widgets::info_row(ui, &pal, &s(q, "from"), &format!("Quarantined {}", s(q, "when")), Right::None);
+                widgets::info_row(
+                    ui,
+                    &pal,
+                    &s(q, "from"),
+                    &format!("Quarantined {}", s(q, "when")),
+                    Right::None,
+                );
                 ui.horizontal(|ui| {
                     ui.add_space(16.0);
                     if widgets::ghost_button(ui, &pal, "Restore", None).clicked() && !busy {
@@ -932,7 +1073,10 @@ pub(crate) fn reset_to_ubuntu(ui: &Ui, i: u8) {
         3 => (
             "apps-network",
             vec![
-                (false, vec!["net-whole".into(), "networking".into(), "on".into()]),
+                (
+                    false,
+                    vec!["net-whole".into(), "networking".into(), "on".into()],
+                ),
                 (false, vec!["net-whole".into(), "wifi".into(), "on".into()]),
             ],
         ),

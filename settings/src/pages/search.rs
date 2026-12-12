@@ -93,7 +93,10 @@ pub fn search_entries() -> Vec<SearchEntry> {
         });
     }
     for (title, subtitle) in [
-        ("Advanced network settings", "DNS servers, find fastest DNS, clear DNS cache"),
+        (
+            "Advanced network settings",
+            "DNS servers, find fastest DNS, clear DNS cache",
+        ),
         ("DNS", "Cloudflare, Google, Quad9, AdGuard or custom DNS"),
     ] {
         entries.push(SearchEntry {

@@ -202,7 +202,8 @@ fn draw(ui: &mut Ui, pal: &Palette, kc: &mut KeyCheckUi, name: &dyn Fn(&str) -> 
     ui.horizontal_wrapped(|ui| {
         for (_, id, code) in data.presses.iter().rev().take(SHOW_PRESSES) {
             super::keycap(ui, &keys::any_label(*code), super::colour::FROM_KEY);
-            ui.label(faint(&name(id))).on_hover_text("Keyboard that sent it");
+            ui.label(faint(&name(id)))
+                .on_hover_text("Keyboard that sent it");
         }
     });
     ui.add_space(8.0);
