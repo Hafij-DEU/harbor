@@ -4,6 +4,6 @@ Each app ships as its own package with its own version; build-deb.sh
 writes that app's version into VERSION of the packaged copy.
 """
 
-FILES_VERSION = "0.5.65"
-TASKMGR_VERSION = "0.3.11"
+FILES_VERSION = "0.5.66"
+TASKMGR_VERSION = "0.3.12"
 VERSION = FILES_VERSION
