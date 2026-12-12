@@ -1332,6 +1332,15 @@ pub(crate) const ITEMS: &[Item] = &[
     Item {
         section: "Fusion Desk · Glass & effects",
         icon: Icon::Sparkle,
+        title: "See-through",
+        sub: "Blush glass: how much wallpaper shows, percent",
+        schema: FUSION_SCHEMA,
+        key: "glass-see-through",
+        kind: Kind::Int(0, 100, 5),
+    },
+    Item {
+        section: "Fusion Desk · Glass & effects",
+        icon: Icon::Sparkle,
         title: "Light rim",
         sub: "Thin bevel along the edges",
         schema: FUSION_SCHEMA,
