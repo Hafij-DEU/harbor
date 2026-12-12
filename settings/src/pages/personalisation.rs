@@ -400,6 +400,7 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
     let mut pick_scope = None;
     let mut follow_change = None;
     let mut values = shown;
+    let mut want_petals = false;
     widgets::card(ui, pal, |ui| {
         // Two choices only: the desktop-wide glass, or one app's own glass.
         // "Per app" opens a second line with the apps.
@@ -536,6 +537,20 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                         }
                     },
                 );
+                if values.lumina_colours == crate::theme::LuminaColours::Blush {
+                    widgets::divider(ui, pal);
+                    glass_row(
+                        ui,
+                        pal,
+                        "Petal wallpaper",
+                        "Blush petals behind the glass, with a dark version for dark mode",
+                        |ui| {
+                            if segment(ui, pal, "Apply", false) {
+                                want_petals = true;
+                            }
+                        },
+                    );
+                }
                 if values.lumina_colours == crate::theme::LuminaColours::Custom {
                     widgets::divider(ui, pal);
                     glass_row(
@@ -697,6 +712,9 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
         },
     );
     spacer(ui, 18.0);
+    if want_petals {
+        app.apply_petal_wallpaper();
+    }
     if let Some(s) = pick_scope {
         app.reload_glass_scopes();
         app.glass_edit = s;

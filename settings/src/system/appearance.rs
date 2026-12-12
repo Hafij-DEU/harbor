@@ -25,6 +25,15 @@ pub fn set_wallpaper(path: &str) -> bool {
     ok
 }
 
+/// Separate pictures for light and dark mode (the lock screen gets the light one).
+pub fn set_wallpaper_pair(light: &str, dark: &str) -> bool {
+    let uri = |p: &str| format!("file://{}", p.replace(' ', "%20"));
+    let mut ok = gsettings_set_string("org.gnome.desktop.background", "picture-uri", &uri(light));
+    ok = gsettings_set_string("org.gnome.desktop.background", "picture-uri-dark", &uri(dark)) && ok;
+    ok = gsettings_set_string("org.gnome.desktop.screensaver", "picture-uri", &uri(light)) && ok;
+    ok
+}
+
 pub struct Appearance {
     pub mode: Mode,
     pub accent_name: String,

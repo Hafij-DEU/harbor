@@ -77,6 +77,7 @@ glass_choice!(LuminaColours {
     Ocean = "OCEAN", "Ocean";
     Candy = "CANDY", "Candy";
     Forest = "FOREST", "Forest";
+    Blush = "BLUSH", "Blush";
     Accent = "ACCENT", "System accent";
     Custom = "CUSTOM", "Custom";
 });
@@ -90,6 +91,7 @@ impl LuminaColours {
             LuminaColours::Ocean => [[0x06, 0xb6, 0xd4], [0x3b, 0x82, 0xf6], [0x63, 0x66, 0xf1]],
             LuminaColours::Candy => [[0xf4, 0x72, 0xb6], [0xa7, 0x8b, 0xfa], [0x34, 0xd3, 0x99]],
             LuminaColours::Forest => [[0x22, 0xc5, 0x5e], [0x14, 0xb8, 0xa6], [0x0e, 0xa5, 0xe9]],
+            LuminaColours::Blush => [[0xf4, 0x9a, 0xb0], [0xd6, 0x33, 0x6c], [0xf2, 0xb8, 0x94]],
             LuminaColours::Accent | LuminaColours::Custom => return None,
         })
     }

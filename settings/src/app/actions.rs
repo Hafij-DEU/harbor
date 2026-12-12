@@ -265,6 +265,30 @@ impl App {
         });
     }
 
+    /// Draw the Lumina Blush petal wallpaper (light + dark) in the background
+    /// and set it as the desktop and lock screen picture.
+    pub fn apply_petal_wallpaper(&mut self) {
+        if self.petals_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.petals_rx = Some(rx);
+        self.notify("Drawing the petal wallpaper…");
+        std::thread::spawn(move || {
+            let _ = tx.send(system::petals::write_petal_wallpapers(2560, 1600));
+        });
+    }
+
+    pub(crate) fn finish_petal_wallpaper(&mut self, light: &str, dark: &str) {
+        if system::set_wallpaper_pair(light, dark) {
+            self.info.wallpaper = format!("file://{light}");
+            self.notify("Petal wallpaper applied");
+            self.record_activity("Wallpaper changed", light.to_owned(), false);
+        } else {
+            self.notify_error("Could not set the wallpaper");
+        }
+    }
+
     pub(crate) fn apply_wallpaper(&mut self, path: &str) {
         if system::set_wallpaper(path) {
             self.info.wallpaper = format!("file://{path}");

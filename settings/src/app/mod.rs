@@ -90,6 +90,7 @@ pub struct App {
     rename_target: String,
     pub wifi_connect: Option<WifiDialog>,
     wallpaper_rx: Option<Receiver<Result<String, String>>>,
+    petals_rx: Option<Receiver<Result<(String, String), String>>>,
     /// The account picture, drawn in every avatar.
     photo: Option<egui::TextureHandle>,
     /// Loading or changing the account picture: Ok(None) means no picture.
@@ -319,6 +320,7 @@ impl App {
             rename_target: String::new(),
             wifi_connect: None,
             wallpaper_rx: None,
+            petals_rx: None,
             photo: None,
             photo_rx: None,
             auto_updates_rx: None,

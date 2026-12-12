@@ -701,6 +701,24 @@ impl App {
             None => ctx.data_mut(|d| d.remove::<egui::TextureId>(Id::new("user-photo"))),
         }
 
+        if self.petals_rx.is_some() {
+            let received = self.petals_rx.as_ref().map(|rx| rx.try_recv());
+            match received {
+                Some(Ok(result)) => {
+                    self.petals_rx = None;
+                    match result {
+                        Ok((light, dark)) => self.finish_petal_wallpaper(&light, &dark),
+                        Err(err) => self.notify_error(&err),
+                    }
+                }
+                Some(Err(mpsc::TryRecvError::Empty)) => {
+                    ctx.request_repaint_after(Duration::from_millis(150));
+                }
+                Some(Err(mpsc::TryRecvError::Disconnected)) => self.petals_rx = None,
+                None => {}
+            }
+        }
+
         if self.wallpaper_rx.is_some() {
             let received = self.wallpaper_rx.as_ref().map(|rx| rx.try_recv());
             match received {
