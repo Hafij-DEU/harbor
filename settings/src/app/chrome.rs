@@ -548,7 +548,8 @@ impl App {
                 .id_salt(("content", if searching { "search" } else { view.salt() }))
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    ui.set_width(rect.width());
+                    // the viewport's own width, so the scroll bar stays inside the window
+                    ui.set_width(ui.available_width());
                     egui::Frame::new()
                         .inner_margin(if pal.design == crate::theme::Design::Win10 {
                             Margin {
