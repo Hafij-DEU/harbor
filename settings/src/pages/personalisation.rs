@@ -365,7 +365,7 @@ pub(crate) enum Choice {
 /// whole desktop ("Global"), for every Harbor app, and for each app. A
 /// scope can follow the one above it or have its own values.
 /// Ready-made glass looks (Settings › Personalisation › Glass effects).
-pub(crate) const GLASS_PRESETS: [(&str, &str); 14] = [
+pub(crate) const GLASS_PRESETS: [(&str, &str); 6] = [
     // Daily Routine Planner look (PLANNER-SPEC.md): violet glass cards on a
     // lavender backdrop, indigo accent; opacity 100 keeps windows solid.
     ("Lumina Glass", "effect=STRONG,material=GLASS,style=PLANNER,opacity=100,rim=true,glare=false,shadow=true,light-follows=false,style-strength=100,shine-strength=60,rim-strength=100,glare-strength=100,shadow-strength=100,light-strength=100"),
@@ -373,18 +373,11 @@ pub(crate) const GLASS_PRESETS: [(&str, &str); 14] = [
     // Desk paints it as a thin white veil on a blur), rose accent.
     ("Blush Glass", "effect=STRONG,material=GLASS,style=PLANNER,opacity=100,rim=true,glare=false,shadow=true,light-follows=false,style-strength=100,shine-strength=60,rim-strength=100,glare-strength=100,shadow-strength=100,light-strength=100,lumina=COLOURFUL,lumina-colours=BLUSH"),
     // The owner's Fusion Desk setup of 2026-11-19.
+    // Only presets that keep Lumina / Blush glass readable in apps.
     ("Fusion Desk", "effect=SOFT,material=GLOSS,style=FROSTED,opacity=40,rim=true,glare=true,shadow=false,light-follows=false,style-strength=100,shine-strength=100,rim-strength=100,glare-strength=100,shadow-strength=100,light-strength=100"),
-    ("Liquid", "effect=STRONG,material=GLOSS,style=CLEAR,opacity=55,rim=true,glare=true,shadow=true,light-follows=true,style-strength=100,shine-strength=80,rim-strength=160,glare-strength=120,shadow-strength=70,light-strength=130"),
     ("Frosted", "effect=STRONG,material=GLASS,style=FROSTED,opacity=75,rim=true,glare=true,shadow=true,light-follows=false,style-strength=120,shine-strength=100,rim-strength=100,glare-strength=80,shadow-strength=80,light-strength=100"),
-    ("Glow", "effect=STRONG,material=GLASS,style=GLOW,opacity=60,rim=true,glare=false,shadow=true,light-follows=true,style-strength=110,shine-strength=100,rim-strength=120,glare-strength=100,shadow-strength=100,light-strength=100"),
-    ("Smoke", "effect=STRONG,material=GLASS,style=SMOKE,opacity=70,rim=true,glare=true,shadow=true,light-follows=false,style-strength=100,shine-strength=100,rim-strength=90,glare-strength=70,shadow-strength=120,light-strength=100"),
-    ("Aqua", "effect=STRONG,material=GLOSS,style=GEL,opacity=85,rim=true,glare=true,shadow=true,light-follows=true,style-strength=110,shine-strength=140,rim-strength=130,glare-strength=130,shadow-strength=90,light-strength=120"),
     ("Subtle", "effect=SOFT,material=GLASS,style=FROSTED,opacity=90,rim=true,glare=false,shadow=false,light-follows=false,style-strength=70,shine-strength=60,rim-strength=70,glare-strength=100,shadow-strength=100,light-strength=100"),
-    ("Acrylic", "effect=STRONG,material=GLASS,style=FROSTED,opacity=70,rim=true,glare=false,shadow=true,light-follows=false,style-strength=130,shine-strength=100,rim-strength=60,glare-strength=100,shadow-strength=90,light-strength=100"),
     ("Mica", "effect=SOFT,material=GLASS,style=TINTED,opacity=92,rim=false,glare=false,shadow=false,light-follows=false,style-strength=80,shine-strength=100,rim-strength=100,glare-strength=100,shadow-strength=100,light-strength=100"),
-    ("Aero", "effect=STRONG,material=GLOSS,style=TINTED,opacity=65,rim=true,glare=true,shadow=true,light-follows=false,style-strength=130,shine-strength=150,rim-strength=140,glare-strength=150,shadow-strength=100,light-strength=100"),
-    ("Glassmorphism", "effect=STRONG,material=GLASS,style=CLEAR,opacity=40,rim=true,glare=false,shadow=true,light-follows=false,style-strength=100,shine-strength=100,rim-strength=120,glare-strength=100,shadow-strength=110,light-strength=100"),
-    ("Vision", "effect=STRONG,material=GLASS,style=SMOKE,opacity=60,rim=true,glare=true,shadow=true,light-follows=true,style-strength=80,shine-strength=100,rim-strength=170,glare-strength=90,shadow-strength=60,light-strength=110"),
 
 ];
 
@@ -469,7 +462,13 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                 "Presets",
                 "Start from a ready-made look; fine-tune it in Advanced settings",
                 |ui| {
-                    for (name, text) in GLASS_PRESETS {
+                    let dark_now = ui.visuals().dark_mode;
+                    for (name, full) in GLASS_PRESETS {
+                        // ",scheme=dark|light" also switches the desktop colour scheme
+                        let (text, scheme) = match full.split_once(",scheme=") {
+                            Some((t, m)) => (t, Some(m == "dark")),
+                            None => (full, None),
+                        };
                         // a preset keeps the Lumina options (style, colours),
                         // except one that names its own (Blush Glass)
                         let preset = if text.contains("lumina=") {
@@ -493,11 +492,16 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                             values.on()
                                 && values.style == GlassStyle::Planner
                                 && blush(&values) == text.contains("lumina=")
+                                && scheme.map_or(true, |d| d == dark_now)
                         } else {
                             values.to_text() == preset.to_text()
                         };
                         if segment(ui, pal, name, on) {
                             values = preset;
+                            if let Some(d) = scheme {
+                                use crate::{system::set_color_scheme, theme::Mode};
+                                set_color_scheme(if d { Mode::Dark } else { Mode::Light });
+                            }
                         }
                     }
                 },

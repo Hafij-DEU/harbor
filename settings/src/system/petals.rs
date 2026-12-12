@@ -179,8 +179,85 @@ fn gradient(a: (f32, f32), b: (f32, f32), stops: Vec<GradientStop>) -> Option<Sh
 }
 
 /// Renders the wallpaper; `None` only for an impossible size.
+#[allow(dead_code)] // kept for the tests and callers wanting plain Blush
 pub fn render_petals(w: u32, h: u32, dark: bool) -> Option<Pixmap> {
-    let l = look(dark);
+    render_petals_hue(w, h, dark, 0.0)
+}
+
+/// Blush's rose hue; the accent version turns every colour by the
+/// difference, so the shading stays the same in any accent.
+const ROSE_HUE: f32 = 345.0;
+
+/// Turns a colour's hue by `deg`, keeping lightness and saturation.
+fn turn(c: C, deg: f32) -> C {
+    if deg == 0.0 {
+        return c;
+    }
+    let (r, g, b) = (
+        ((c.0 >> 16) & 255) as f32 / 255.0,
+        ((c.0 >> 8) & 255) as f32 / 255.0,
+        (c.0 & 255) as f32 / 255.0,
+    );
+    let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (mx + mn) / 2.0;
+    let d = mx - mn;
+    if d < 1e-4 {
+        return c;
+    }
+    let sat = d / (1.0 - (2.0 * l - 1.0).abs());
+    let mut h = if mx == r {
+        60.0 * (((g - b) / d).rem_euclid(6.0))
+    } else if mx == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    h = (h + deg).rem_euclid(360.0);
+    let cc = (1.0 - (2.0 * l - 1.0).abs()) * sat;
+    let x = cc * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
+    let m = l - cc / 2.0;
+    let (r, g, b) = match (h / 60.0) as u32 {
+        0 => (cc, x, 0.0),
+        1 => (x, cc, 0.0),
+        2 => (0.0, cc, x),
+        3 => (0.0, x, cc),
+        4 => (x, 0.0, cc),
+        _ => (cc, 0.0, x),
+    };
+    let to = |v: f32| (((v + m) * 255.0).round().clamp(0.0, 255.0)) as u32;
+    C((to(r) << 16) | (to(g) << 8) | to(b), c.1)
+}
+
+/// Hue of an RGB colour in degrees.
+pub fn hue_of(rgb: [u8; 3]) -> f32 {
+    let (r, g, b) = (rgb[0] as f32, rgb[1] as f32, rgb[2] as f32);
+    let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+    if mx - mn < 1.0 {
+        return ROSE_HUE;
+    }
+    let d = mx - mn;
+    if mx == r {
+        60.0 * (((g - b) / d).rem_euclid(6.0))
+    } else if mx == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    }
+}
+
+/// The wallpaper with its colours turned toward the accent hue `hue`
+/// (0 = the original Blush colours).
+pub fn render_petals_hue(w: u32, h: u32, dark: bool, hue: f32) -> Option<Pixmap> {
+    let deg = if hue == 0.0 { 0.0 } else { hue - ROSE_HUE };
+    let mut l = look(dark);
+    l.bg = (turn(l.bg.0, deg), turn(l.bg.1, deg));
+    l.glow = turn(l.glow, deg);
+    l.shadow = turn(l.shadow, deg);
+    l.dark = turn(l.dark, deg);
+    for b in l.blades.iter_mut() {
+        *b = (turn(b.0, deg), turn(b.1, deg));
+    }
+    let l = l;
     let (wf, hf) = (w as f32, h as f32);
     let s = (wf / DESIGN_W).max(hf / DESIGN_H);
     let mut c = Pixmap::new(w, h)?;
@@ -325,14 +402,22 @@ pub fn render_petals(w: u32, h: u32, dark: bool) -> Option<Pixmap> {
 /// Renders both variants into ~/.local/share/backgrounds and returns
 /// (light path, dark path).
 pub fn write_petal_wallpapers(w: u32, h: u32) -> Result<(String, String), String> {
+    // colours follow the GNOME accent; the name changes with it so GNOME reloads
+    let accent = std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "accent-color"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().trim_matches('\'').to_owned())
+        .unwrap_or_default();
+    let hue = if accent.is_empty() { 0.0 } else { hue_of(crate::theme::gnome_accent(&accent)) };
+    let tag = if accent.is_empty() { "blush".to_owned() } else { accent.clone() };
     let home = std::env::var("HOME").map_err(|_| "HOME is not set".to_owned())?;
     let dir = format!("{home}/.local/share/backgrounds");
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {dir}: {e}"))?;
     let mut out = Vec::new();
-    for (dark, name) in [(false, "lumina-blush.png"), (true, "lumina-blush-dark.png")] {
-        let path = format!("{dir}/{name}");
+    for (dark, suffix) in [(false, ""), (true, "-dark")] {
+        let path = format!("{dir}/lumina-{tag}{suffix}.png");
         let tmp = format!("{path}.tmp");
-        let pix = render_petals(w, h, dark).ok_or("Could not draw the wallpaper")?;
+        let pix = render_petals_hue(w, h, dark, hue).ok_or("Could not draw the wallpaper")?;
         pix.save_png(&tmp)
             .map_err(|e| format!("Could not save {path}: {e}"))?;
         std::fs::rename(&tmp, &path).map_err(|e| format!("Could not save {path}: {e}"))?;
@@ -343,6 +428,18 @@ pub fn write_petal_wallpapers(w: u32, h: u32) -> Result<(String, String), String
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn accent_previews() {
+        let out = std::env::var("PETAL_PREVIEW").unwrap_or_default();
+        if out.is_empty() { return; }
+        for (n, rgb) in [("teal", [0x21u8, 0x90, 0xa4]), ("purple", [0x91, 0x41, 0xac])] {
+            for d in [false, true] {
+                let p = super::render_petals_hue(1000, 625, d, super::hue_of(rgb)).unwrap();
+                p.save_png(format!("{out}/{n}{}.png", if d { "-dark" } else { "" })).unwrap();
+            }
+        }
+    }
+
     use super::*;
 
     #[test]
