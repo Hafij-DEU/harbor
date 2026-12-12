@@ -209,6 +209,11 @@ impl Glass {
         if self.lumina != LuminaStyle::Colourful {
             return None;
         }
+        if self.lumina_colours == LuminaColours::Blush {
+            // Blush keeps its pink and peach; the strong colour is the system accent.
+            let [a, _, c] = self.lumina_colours.set()?;
+            return Some([a, accent, c]);
+        }
         self.lumina_colours.set().or_else(|| {
             Some(triad(if self.lumina_colours == LuminaColours::Accent {
                 accent
