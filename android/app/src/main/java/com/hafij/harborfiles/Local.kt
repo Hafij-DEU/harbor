@@ -71,15 +71,18 @@ class LocalFs(
     override fun <T> read(path: String, block: (InputStream) -> T): T = File(path).inputStream().use(block)
 
     override fun write(dir: String, name: String, size: Long, input: InputStream) {
-        // The name may come from a server: it must stay one file inside [dir]
-        // (the ".part" temp file too), never "../x" or "a/../../x".
+        // Validate server-supplied names and write to a unique temporary file.
         if (!isSingleName(name)) throw IOException("Bad file name: $name")
-        File(dir).mkdirs()
-        val part = File(dir, ".$name.part")
-        part.outputStream().use { input.copyTo(it, 256 * 1024) }
-        val dest = File(dir, name)
-        if (dest.exists()) dest.delete()
-        if (!part.renameTo(dest)) { part.delete(); throw IOException("Can't save $name") }
+        val parent = File(dir).apply { mkdirs() }
+        val part = File.createTempFile(".harbor-", ".part", parent)
+        try {
+            part.outputStream().use { input.copyTo(it, 256 * 1024) }
+            val dest = File(parent, name)
+            if (dest.exists()) dest.delete()
+            if (!part.renameTo(dest)) throw IOException("Can't save $name")
+        } finally {
+            part.delete()
+        }
     }
 }
 

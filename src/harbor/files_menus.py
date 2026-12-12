@@ -3,6 +3,7 @@
 from gi.repository import Gio, GLib
 
 from . import files_core as fc
+from .files_whats_new import badge_seconds_remaining
 
 SORT_LABELS = (("name", "Name"), ("modified", "Date modified"), ("type", "Type"), ("size", "Size"))
 VIEW_LABELS = (("large", "Large icons"), ("medium", "Medium icons"), ("details", "Details"))
@@ -150,6 +151,7 @@ def more_menu(pin_label="Pin to Quick access"):
                 section(item("Undo", "win.undo")),
                 section(item("Properties", "win.properties"),
                         item("Settings", "win.options"),
+                        item("What’s new · NEW" if badge_seconds_remaining() else "What’s new", "win.whats-new"),
                         item("About Harbor Files", "win.about")))
 
 

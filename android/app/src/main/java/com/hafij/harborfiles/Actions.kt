@@ -8,6 +8,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -128,11 +130,12 @@ fun deleteEntries(state: AppState, fs: Fs, items: List<Entry>) {
 fun paste(state: AppState, dst: Fs, dir: String) {
     val clip = state.clip ?: return
     state.clip = null
-    state.run(if (clip.move) "Moving…" else "Copying…") {
+    state.run(if (clip.move) "Moving…" else "Copying…", transfer = true) {
+        val context = currentCoroutineContext()
         val changed = ArrayList<String>()
         for (e in clip.items) {
-            if (clip.move) Transfer.move(clip.fs, e, dst, dir) { state.busy = (if (clip.move) "Moving " else "Copying ") + it }
-            else Transfer.copy(clip.fs, e, dst, dir) { state.busy = "Copying $it" }
+            if (clip.move) Transfer.move(clip.fs, e, dst, dir, context::ensureActive) { state.busy = (if (clip.move) "Moving " else "Copying ") + it }
+            else Transfer.copy(clip.fs, e, dst, dir, context::ensureActive) { state.busy = "Copying $it" }
             changed += e.path
         }
         if (clip.fs.isLocal && clip.move) rescan(state.ctx, changed)

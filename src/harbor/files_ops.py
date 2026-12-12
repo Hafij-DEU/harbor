@@ -7,6 +7,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from . import files_core as fc
 from .files_view import set_clip_marks
+from .files_meshdrop import DriveConflict, mounted_drive_destination, queue_mounted_paste
 
 COPIED_MIME = "x-special/gnome-copied-files"
 URI_MIME = "text/uri-list"
@@ -126,6 +127,10 @@ class Operations:
     def transfer(self, paths, dest_dir, move=False, on_done=None):
         paths = [p for p in paths if p]
         if not paths or not dest_dir:
+            return None
+        destination = mounted_drive_destination(dest_dir)
+        if destination is not None:
+            self._transfer_to_drive(destination, paths, move)
             return None
         job = fc.Job(ask=self._ask_conflict)
         n = len(paths)
@@ -300,6 +305,11 @@ class Operations:
             self.win.notify_toast("The copied items no longer exist")
             return
 
+        destination = mounted_drive_destination(dest_dir)
+        if destination is not None:
+            self._transfer_to_drive(destination, paths, cut, from_clipboard=True)
+            return
+
         def finished(job):
             if cut and not job.cancelled:
                 self.internal = None
@@ -310,6 +320,48 @@ class Operations:
             if on_done:
                 on_done(job)
         self.transfer(paths, dest_dir, move=cut, on_done=finished)
+
+
+    def _transfer_to_drive(self, destination, paths, cut, from_clipboard=False):
+        initial_clipboard = self.internal if from_clipboard else None
+        tab = self.win.tab()
+        self.win.notify_toast("Preparing Google Drive transfer in MeshDrop…")
+
+        def queued(result):
+            if isinstance(result, DriveConflict):
+                dialog = Adw.AlertDialog(
+                    heading=f'“{result.item_name}” already exists',
+                    body=("Merge combines the folders and gives different files with the same name numbered names. "
+                          "Keep Numbered keeps the items separate. The choice applies to this paste."
+                          if result.can_merge else "Keep Numbered gives the incoming item a new name and keeps the existing item."),
+                )
+                dialog.add_response("cancel", "Cancel")
+                if result.can_merge:
+                    dialog.add_response("merge", "Merge")
+                dialog.add_response("numbered", "Keep Numbered")
+                dialog.set_default_response("cancel")
+                dialog.set_close_response("cancel")
+                dialog.connect("response", lambda _, choice: submit(choice) if choice != "cancel" else None)
+                dialog.present(self.win)
+                return
+            if isinstance(result, Exception):
+                self.win.notify_toast("Could not transfer to Google Drive: " + str(result), timeout=7)
+                return
+            if cut and initial_clipboard is not None and self.internal is initial_clipboard:
+                self.internal = None
+                set_clip_marks(())
+                if self.clipboard.is_local():
+                    self.clipboard.set_content(None)
+                self.win.update_actions()
+            self.win.notify_toast(result)
+            if tab is not None and self.win.tab() is tab:
+                tab.refresh()
+
+        port, folders = destination
+        def submit(choice=None):
+            fc.run_in_thread(lambda: queue_mounted_paste(port, folders, paths, cut, choice), queued)
+
+        submit()
 
 
 def _delete_gfile_tree(g, cancellable):

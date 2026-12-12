@@ -304,7 +304,7 @@ class Settings:
     """
 
     VERSION = 2
-    DEFAULTS = {"pins": [], "view": "details", "icon_size": "large", "show_hidden": False,
+    DEFAULTS = {"whats_new_seen": "", "pins": [], "view": "details", "icon_size": "large", "show_hidden": False,
                 "sort": "name", "descending": False, "details_pane": False,
                 "show_extensions": True, "width": 1200, "height": 760, "maximized": False,
                 "hidden_defaults": [], "open_to": "thispc", "style": "win11",

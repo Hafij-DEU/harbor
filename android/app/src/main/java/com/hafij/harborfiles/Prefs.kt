@@ -17,6 +17,10 @@ import javax.crypto.spec.GCMParameterSpec
 class Prefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("harbor", Context.MODE_PRIVATE)
 
+    var whatsNewSeen: String
+        get() = sp.getString("whatsNewSeen", "") ?: ""
+        set(value) { sp.edit().putString("whatsNewSeen", value).apply() }
+
     private fun bool(k: String, d: Boolean) = mutableStateOf(sp.getBoolean(k, d))
     private fun int(k: String, d: Int) = mutableStateOf(sp.getInt(k, d))
 
