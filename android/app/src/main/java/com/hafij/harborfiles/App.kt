@@ -362,11 +362,25 @@ fun BusyDialog(label: String, onRequestClose: (() -> Unit)? = null) {
 
 @Composable
 fun Home(state: AppState) {
+    // Swipe left/right moves between Recent, Browse and Connect (phones and tablets).
+    // The pager and state.tab follow each other: taps on the pill or sidebar
+    // animate the pager, and a finished swipe sets the tab.
+    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = state.tab) { 3 }
+    LaunchedEffect(state.tab) {
+        if (pager.currentPage != state.tab) pager.animateScrollToPage(state.tab)
+    }
+    LaunchedEffect(pager) {
+        androidx.compose.runtime.snapshotFlow { pager.settledPage }.collect { state.tab = it }
+    }
     Box(Modifier.fillMaxSize()) {
-        when (state.tab) {
-            0 -> RecentScreen(state)
-            1 -> BrowseScreen(state)
-            else -> ConnectScreen(state)
+        androidx.compose.foundation.pager.HorizontalPager(
+            pager, Modifier.fillMaxSize(), beyondViewportPageCount = 0, key = { it },
+        ) { page ->
+            when (page) {
+                0 -> RecentScreen(state)
+                1 -> BrowseScreen(state)
+                else -> ConnectScreen(state)
+            }
         }
         if (!LocalSidebar.current) BottomPill(state, Modifier.align(Alignment.BottomCenter))
     }

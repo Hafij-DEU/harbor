@@ -4,6 +4,11 @@
 - The menu marks the new changelog with **NEW** for three days after installation. The changelog remains available after the badge expires.
 
 Recent releases added a transfer exit warning, MeshDrop uploads from Harbor’s mounted Google Drive, Drive folder actions and a choice to merge folders or keep numbered copies.
+## Harbor Files Android 0.1.27
+
+- Swipe left or right to switch between **Recent**, **Browse** and **Connect**. Works on phones and tablets, with the bottom pill or the sidebar.
+- Harbor Files no longer asks to install apps. Tapping an APK says to open it from the phone's Files app. Google Play Protect had blocked Harbor Files as an app that can install other apps.
+
 ## Harbor Files Android 0.1.26
 
 - **What’s new** opens after updating and stays available under **Settings → About**.

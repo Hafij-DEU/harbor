@@ -15,7 +15,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun WhatsNewDialog(state: AppState) {
     val releases = listOf(
-        state.appVersion to "What’s new opens after updating and can be found in Settings → About.",
+        state.appVersion to "Swipe left or right to move between Recent, Browse and Connect, on phones and tablets. Harbor Files no longer installs APKs, so Google Play Protect stops blocking it.",
+        "0.1.26" to "What’s new opens after updating and can be found in Settings → About.",
         "0.1.25" to "Harbor asks whether to keep transferring or cancel and close while a copy or move is in progress.",
         "0.1.24" to "Access MeshDrop device files from Harbor and connect to them more reliably.",
     )
