@@ -210,9 +210,8 @@ impl Glass {
             return None;
         }
         if self.lumina_colours == LuminaColours::Blush {
-            // Blush keeps its pink and peach; the strong colour is the system accent.
-            let [a, _, c] = self.lumina_colours.set()?;
-            return Some([a, accent, c]);
+            // Blush: only the system accent, as the faintest tint (no pink or peach).
+            return Some([accent, accent, accent]);
         }
         self.lumina_colours.set().or_else(|| {
             Some(triad(if self.lumina_colours == LuminaColours::Accent {
@@ -700,7 +699,9 @@ impl Palette {
         self.lumina = glass.lumina_rgb(system_accent);
         if let Some([_, [r, g, b], _]) = self.lumina {
             self.accent = rgb(r, g, b);
-            self.nav_selected = rgba(r, g, b, if dark { 0.24 } else { 0.14 });
+            let blush = glass.lumina_colours == LuminaColours::Blush;
+            let m = if blush { 0.5 } else { 1.0 };
+            self.nav_selected = rgba(r, g, b, if dark { 0.24 } else { 0.14 } * m);
         }
         self
     }

@@ -503,7 +503,8 @@ pub fn planner_backdrop(painter: &egui::Painter, rect: Rect, pal: &Palette, corn
     let c = |r: u8, g: u8, b: u8| Color32::from_rgba_unmultiplied(r, g, b, (a * 255.0) as u8);
     let stops: Vec<(f32, Color32)> = if let Some(cols) = pal.lumina {
         // Lumina Colourful: only a faint tint of the colours (same as planner_glass.py)
-        let k = pal.glass.lumina_intensity as f32 / 100.0;
+        // Blush keeps the least tint: lowest strength.
+        let k = if pal.glass.lumina_colours == crate::theme::LuminaColours::Blush { 0.2 } else { pal.glass.lumina_intensity as f32 / 100.0 };
         let (base, amt) = if dark {
             ([20.0, 16.0, 40.0], [0.09, 0.08, 0.07])
         } else {
