@@ -32,6 +32,11 @@ impl App {
                 "New password",
                 "You will be asked for your administrator password to confirm.",
             ),
+            PromptKind::KeyringUnlock => (
+                "Unlock keyring with Face Unlock",
+                "Your current sign-in password",
+                "Used once to make the login keyring open automatically after Face Unlock. It is not saved.",
+            ),
             PromptKind::ProxyHttp => (
                 "HTTP and HTTPS proxy",
                 "Server address",
@@ -86,7 +91,7 @@ impl App {
                 ui.add_space(4.0);
                 let edit = ui.add(
                     egui::TextEdit::singleline(&mut prompt.value)
-                        .password(prompt.kind == PromptKind::Password)
+                        .password(matches!(prompt.kind, PromptKind::Password | PromptKind::KeyringUnlock))
                         .font(regular(14.0))
                         .desired_width(f32::INFINITY)
                         .margin(Margin::symmetric(8, 6)),
@@ -131,11 +136,18 @@ impl App {
 
         let mut submit: Option<(PromptKind, String)> = None;
         if save && !prompt.busy {
-            let value = prompt.value.trim().to_owned();
+            let value = if prompt.kind == PromptKind::KeyringUnlock {
+                prompt.value.clone()
+            } else {
+                prompt.value.trim().to_owned()
+            };
             prompt.error = None;
             match prompt.kind {
                 PromptKind::RealName if value.is_empty() => {
                     prompt.error = Some("Enter your name.".to_owned());
+                }
+                PromptKind::KeyringUnlock if value.is_empty() => {
+                    prompt.error = Some("Enter your current password.".to_owned());
                 }
                 PromptKind::Password if value.len() < 4 => {
                     prompt.error = Some("Use at least 4 characters.".to_owned());
@@ -162,6 +174,9 @@ impl App {
                     }),
                 PromptKind::Password => {
                     self.run_sys(SysAction::Password, move || system::set_password(&value))
+                }
+                PromptKind::KeyringUnlock => {
+                    self.run_sys(SysAction::KeyringBlank, move || system::keyring_blank(&value))
                 }
                 PromptKind::ProxyHttp => {
                     let (host, port) = parse_host_port(&value);

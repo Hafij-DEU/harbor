@@ -40,6 +40,8 @@ install -m 0755 packaging/keyboard/harbor-keyboard-apply \
     "$STAGE/usr/local/lib/win11-settings/harbor-keyboard-apply"
 install -m 0755 packaging/harbor-face \
     "$STAGE/usr/local/lib/win11-settings/harbor-face"
+install -m 0755 packaging/harbor-keyring-blank \
+    "$STAGE/usr/local/lib/win11-settings/harbor-keyring-blank"
 install -m 0644 packaging/keyboard/harbor-keyboardd.service \
     "$STAGE/usr/lib/systemd/system/harbor-keyboardd.service"
 install -m 0644 packaging/keyboard/io.github.hafij_deu.Harbor.Keyboard.policy \

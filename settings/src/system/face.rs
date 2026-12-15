@@ -69,3 +69,37 @@ pub fn face_pkexec(args: &[String]) -> Result<String, String> {
         })
     }
 }
+
+/// Make the login keyring open without a password (so it unlocks after Face
+/// Unlock). The password goes to the helper on stdin once; nothing is stored.
+pub fn keyring_blank(password: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let bin = "/usr/local/lib/win11-settings/harbor-keyring-blank";
+    if !Path::new(bin).exists() {
+        return Err("The keyring helper is not installed.".to_owned());
+    }
+    let mut child = Command::new(bin)
+        .arg("blank")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Could not start the keyring helper: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(password.as_bytes());
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("Keyring helper failed: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        Err(if err.is_empty() {
+            "Could not change the keyring.".to_owned()
+        } else {
+            err
+        })
+    }
+}

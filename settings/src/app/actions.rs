@@ -99,6 +99,15 @@ impl App {
         });
     }
 
+    pub fn open_keyring_prompt(&mut self) {
+        self.text_prompt = Some(TextPrompt {
+            kind: PromptKind::KeyringUnlock,
+            value: String::new(),
+            busy: false,
+            error: None,
+        });
+    }
+
     pub fn open_proxy_prompt(&mut self, kind: PromptKind) {
         let value = match kind {
             PromptKind::ProxyHttp => format!(

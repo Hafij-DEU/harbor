@@ -248,6 +248,10 @@ impl App {
                 self.text_prompt = None;
                 self.notify("Password updated");
             }
+            SysAction::KeyringBlank => {
+                self.text_prompt = None;
+                self.notify("Done — the login keyring now unlocks with Face Unlock");
+            }
             SysAction::Autologin(on) => {
                 self.info.autologin = Some(on);
                 self.notify(if on {
@@ -450,7 +454,7 @@ impl App {
                         Ok(()) => self.finish_sys(action),
                         Err(err) => {
                             let inline =
-                                matches!(action, SysAction::RealName(_) | SysAction::Password);
+                                matches!(action, SysAction::RealName(_) | SysAction::Password | SysAction::KeyringBlank);
                             if inline {
                                 if let Some(prompt) = &mut self.text_prompt {
                                     prompt.busy = false;

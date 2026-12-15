@@ -319,5 +319,20 @@ pub fn accounts(app: &mut App, ui: &mut Ui) {
                 );
             }
         }
+
+        widgets::divider(ui, &pal);
+        if widgets::row(
+            ui,
+            &pal,
+            pal.accent,
+            Icon::Shield,
+            "Unlock keyring with Face Unlock",
+            "Stops the \"login keyring did not get unlocked\" prompt after a face sign-in",
+            Right::AccentText("Set up…"),
+        )
+        .clicked()
+        {
+            app.open_keyring_prompt();
+        }
     });
 }

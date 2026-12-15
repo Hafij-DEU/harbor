@@ -17,6 +17,7 @@ pub struct RenameDialog {
 pub enum PromptKind {
     RealName,
     Password,
+    KeyringUnlock,
     ProxyHttp,
     ProxySocks,
     ProxyIgnore,
@@ -33,6 +34,7 @@ pub struct TextPrompt {
 pub enum SysAction {
     RealName(String),
     Password,
+    KeyringBlank,
     Autologin(bool),
     Locale(String),
     Display {

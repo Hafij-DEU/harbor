@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""harbor-keyring-blank: give the *login* keyring an empty password so it unlocks
+automatically with Face Unlock. The current login password is read from stdin
+(never from argv) and is neither stored nor logged. Runs as the normal user."""
+
+import sys
+
+import gi
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+BUS = "org.freedesktop.secrets"
+ROOT = "/org/freedesktop/secrets"
+LOGIN = "/org/freedesktop/secrets/collection/login"
+
+
+def call(conn, path, iface, method, params, reply):
+    return conn.call_sync(
+        BUS, path, iface, method, params, GLib.VariantType(reply),
+        Gio.DBusCallFlags.NONE, 30000, None,
+    )
+
+
+def main() -> int:
+    mode = sys.argv[1] if len(sys.argv) > 1 else "blank"
+    pw = sys.stdin.buffer.read().rstrip(b"\r\n")
+    if mode == "blank" and not pw:
+        print("Enter your current login password.", file=sys.stderr)
+        return 2
+    try:
+        conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        out = call(conn, ROOT, "org.freedesktop.Secret.Service", "OpenSession",
+                   GLib.Variant("(sv)", ("plain", GLib.Variant("s", ""))), "(vo)")
+        session = out.unpack()[1]
+        old = (session, b"", pw, "text/plain")
+        new = (session, b"", b"", "text/plain")
+        call(conn, ROOT, "org.gnome.keyring.InternalUnsupportedGuiltRiddenInterface",
+             "ChangeWithMasterPassword",
+             GLib.Variant("(o(oayays)(oayays))", (LOGIN, old, new)), "()")
+    except GLib.Error as e:
+        msg = e.message.split(":")[-1].strip()
+        print(f"Could not change the keyring: {msg or e.message}", file=sys.stderr)
+        return 1
+    print("Login keyring now unlocks automatically with Face Unlock.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
