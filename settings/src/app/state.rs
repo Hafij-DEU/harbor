@@ -42,6 +42,8 @@ pub enum SysAction {
     },
     Ntp(bool),
     WifiRadio(bool),
+    WifiBand(String),
+    Hotspot(bool),
     Discoverable(bool),
     Proxy,
 }

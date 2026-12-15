@@ -58,6 +58,18 @@ impl App {
         });
     }
 
+    pub fn set_wifi_band(&mut self, band: &str) {
+        let b = band.to_owned();
+        let b2 = b.clone();
+        self.run_sys(SysAction::WifiBand(b), move || system::set_wifi_band(&b2));
+    }
+
+    pub fn set_hotspot(&mut self, on: bool) {
+        self.run_sys(SysAction::Hotspot(on), move || {
+            system::set_hotspot_enabled(on)
+        });
+    }
+
     pub fn set_discoverable(&mut self, on: bool) {
         self.run_sys(SysAction::Discoverable(on), move || {
             system::set_discoverable(on)

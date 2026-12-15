@@ -68,6 +68,76 @@ pub fn network(app: &mut App, ui: &mut Ui) {
     });
 
     spacer(ui, 16.0);
+    widgets::section_label(ui, &pal, "Wi-Fi band");
+    let mut picked_band: Option<&'static str> = None;
+    let freq_note = if app.info.wifi_freq.is_empty() {
+        String::new()
+    } else {
+        format!(" · active {}", app.info.wifi_freq)
+    };
+    widgets::card(ui, &pal, |ui| {
+        for (index, (value, label, subtitle)) in [
+            ("", "Automatic", format!("Let NetworkManager pick the best band{freq_note}")),
+            ("a", "5 GHz", "Faster internet speed when close to the router".to_owned()),
+            ("bg", "2.4 GHz", "Longer range · better wall penetration and older-device compatibility".to_owned()),
+        ]
+        .iter()
+        .enumerate()
+        {
+            if index > 0 {
+                widgets::divider(ui, &pal);
+            }
+            let selected = app.info.wifi_band == *value;
+            if widgets::row(
+                ui,
+                &pal,
+                pal.accent,
+                Icon::Wifi,
+                label,
+                subtitle,
+                if selected { Right::Check } else { Right::None },
+            )
+            .clicked()
+                && !selected
+            {
+                picked_band = Some(*value);
+            }
+        }
+    });
+    if let Some(band) = picked_band {
+        app.set_wifi_band(band);
+    }
+
+    spacer(ui, 16.0);
+    widgets::section_label(ui, &pal, "Mobile hotspot (Wi-Fi + Hotspot)");
+    widgets::card(ui, &pal, |ui| {
+        let mut hs_on = app.info.hotspot_active;
+        let hs_sub = if hs_on {
+            format!(
+                "Active · SSID: {} · Password: {}",
+                app.info.hotspot_ssid, app.info.hotspot_password
+            )
+        } else {
+            format!(
+                "Share your internet over a concurrent virtual AP ({}) without dropping Wi-Fi",
+                app.info.hotspot_ssid
+            )
+        };
+        let outcome = widgets::row(
+            ui,
+            &pal,
+            pal.accent,
+            Icon::Wifi,
+            "Mobile hotspot",
+            &hs_sub,
+            Right::Switch(&mut hs_on),
+        );
+        if outcome.toggled {
+            app.set_hotspot(hs_on);
+        }
+    });
+
+    spacer(ui, 16.0);
     widgets::section_label(ui, &pal, "Proxy");
     let mut proxy_mode: Option<&'static str> = None;
     widgets::card(ui, &pal, |ui| {

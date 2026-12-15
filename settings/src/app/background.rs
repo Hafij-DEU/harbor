@@ -297,6 +297,25 @@ impl App {
                 });
                 self.reload_info();
             }
+            SysAction::WifiBand(band) => {
+                self.info.wifi_band = band.clone();
+                let label = match band.as_str() {
+                    "a" => "Wi-Fi band set to 5 GHz",
+                    "bg" => "Wi-Fi band set to 2.4 GHz",
+                    _ => "Wi-Fi band set to Auto",
+                };
+                self.notify(label);
+                self.reload_info();
+            }
+            SysAction::Hotspot(on) => {
+                self.info.hotspot_active = on;
+                self.notify(if on {
+                    "Mobile hotspot turned on (Wi-Fi kept connected)"
+                } else {
+                    "Mobile hotspot turned off"
+                });
+                self.reload_info();
+            }
             SysAction::Proxy => {
                 self.notify("Proxy settings saved");
             }

@@ -186,6 +186,11 @@ pub struct Info {
 
     // Network extras.
     pub wifi_enabled: bool,
+    pub wifi_band: String,
+    pub wifi_freq: String,
+    pub hotspot_active: bool,
+    pub hotspot_ssid: String,
+    pub hotspot_password: String,
     pub proxy_mode: String,
     pub proxy_http_host: String,
     pub proxy_http_port: u32,
@@ -574,6 +579,13 @@ impl Info {
         }
         info.net_devices = net_devices();
         info.wifi_enabled = sh("nmcli radio wifi 2>/dev/null").trim() == "enabled";
+        let (band, freq) = active_wifi_band();
+        info.wifi_band = band;
+        info.wifi_freq = freq;
+        let (hs_on, hs_ssid, hs_pw) = hotspot_status();
+        info.hotspot_active = hs_on;
+        info.hotspot_ssid = hs_ssid;
+        info.hotspot_password = hs_pw;
         info.wifi_networks = if info.wifi_enabled {
             wifi_networks(false)
         } else {
