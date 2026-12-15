@@ -428,6 +428,31 @@ pub fn saved_hotspot_creds() -> (String, String) {
     (ssid, password)
 }
 
+/// Save a custom hotspot SSID (1–32 bytes) and WPA2 password (8–63 printable ASCII chars).
+pub fn save_hotspot_creds(ssid: &str, password: &str) -> Result<(), String> {
+    let ssid = ssid.trim();
+    if ssid.is_empty() || ssid.len() > 32 || ssid.chars().any(|c| c.is_control()) {
+        return Err("Hotspot name must be 1–32 characters with no control characters.".to_owned());
+    }
+    if password.len() < 8
+        || password.len() > 63
+        || !password.bytes().all(|b| (0x20..=0x7e).contains(&b))
+    {
+        return Err("Hotspot password must be 8–63 printable ASCII characters.".to_owned());
+    }
+    let path = hotspot_config_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("Could not create config dir: {e}"))?;
+    }
+    let cfg = SavedHotspot {
+        ssid: ssid.to_owned(),
+        password: password.to_owned(),
+    };
+    let json = serde_json::to_string_pretty(&cfg)
+        .map_err(|e| format!("Could not serialize hotspot config: {e}"))?;
+    std::fs::write(&path, json).map_err(|e| format!("Could not save hotspot config: {e}"))
+}
+
 /// Returns `(active, ssid, password)` for the Harbor concurrent hotspot.
 pub fn hotspot_status() -> (bool, String, String) {
     let (saved_ssid, saved_password) = saved_hotspot_creds();

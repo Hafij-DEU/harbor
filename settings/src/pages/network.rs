@@ -135,6 +135,147 @@ pub fn network(app: &mut App, ui: &mut Ui) {
         if outcome.toggled {
             app.set_hotspot(hs_on);
         }
+
+        widgets::divider(ui, &pal);
+        if widgets::row(
+            ui,
+            &pal,
+            pal.accent,
+            Icon::Shield,
+            "Network name & password",
+            &format!("{} · Password: {}", app.info.hotspot_ssid, app.info.hotspot_password),
+            Right::AccentText(if app.hotspot_edit_open { "Close" } else { "Edit" }),
+        )
+        .clicked()
+        {
+            app.hotspot_edit_open = !app.hotspot_edit_open;
+            if app.hotspot_edit_open {
+                app.hotspot_edit_ssid = app.info.hotspot_ssid.clone();
+                app.hotspot_edit_pass = app.info.hotspot_password.clone();
+            }
+        }
+        if app.hotspot_edit_open {
+            ui.add_space(6.0);
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(16, 8))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new("Name:")
+                                .size(13.0)
+                                .color(pal.text_muted),
+                        );
+                        ui.add_sized(
+                            [220.0, 28.0],
+                            egui::TextEdit::singleline(&mut app.hotspot_edit_ssid)
+                                .hint_text("Hotspot name"),
+                        );
+                    });
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new("Password:")
+                                .size(13.0)
+                                .color(pal.text_muted),
+                        );
+                        ui.add_sized(
+                            [220.0, 28.0],
+                            egui::TextEdit::singleline(&mut app.hotspot_edit_pass)
+                                .hint_text("8–63 characters"),
+                        );
+                    });
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if widgets::button(ui, &pal, pal.accent, "Save", None).clicked() {
+                            match crate::system::save_hotspot_creds(
+                                &app.hotspot_edit_ssid,
+                                &app.hotspot_edit_pass,
+                            ) {
+                                Ok(()) => {
+                                    app.info.hotspot_ssid = app.hotspot_edit_ssid.trim().to_owned();
+                                    app.info.hotspot_password = app.hotspot_edit_pass.clone();
+                                    app.hotspot_edit_open = false;
+                                    if app.info.hotspot_active {
+                                        app.set_hotspot(true);
+                                        app.notify("Saved — restarting hotspot with new credentials.");
+                                    } else {
+                                        app.notify("Hotspot name and password saved.");
+                                    }
+                                }
+                                Err(err) => app.notify_error(err),
+                            }
+                        }
+                    });
+                });
+        }
+
+        widgets::divider(ui, &pal);
+        if widgets::row(
+            ui,
+            &pal,
+            pal.accent,
+            Icon::Wifi,
+            "Wi-Fi QR code",
+            "Scan with your phone camera to connect automatically",
+            Right::AccentText(if app.hotspot_qr_open { "Hide QR" } else { "Show QR" }),
+        )
+        .clicked()
+        {
+            app.hotspot_qr_open = !app.hotspot_qr_open;
+        }
+        if app.hotspot_qr_open {
+            let esc = |s: &str| {
+                s.replace('\\', "\\\\")
+                    .replace(';', "\\;")
+                    .replace(',', "\\,")
+                    .replace(':', "\\:")
+                    .replace('"', "\\\"")
+            };
+            let payload = format!(
+                "WIFI:T:WPA;S:{};P:{};;",
+                esc(&app.info.hotspot_ssid),
+                esc(&app.info.hotspot_password)
+            );
+            if let Ok(qr) = qrcodegen::QrCode::encode_text(&payload, qrcodegen::QrCodeEcc::Medium) {
+                ui.add_space(8.0);
+                ui.vertical_centered(|ui| {
+                    let modules = qr.size();
+                    let quiet = 4;
+                    let total = modules + quiet * 2;
+                    let scale = (180.0 / total as f32).floor().max(3.0);
+                    let side = total as f32 * scale;
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+                    let painter = ui.painter();
+                    painter.rect_filled(rect, 8.0, egui::Color32::WHITE);
+                    for y in 0..modules {
+                        for x in 0..modules {
+                            if qr.get_module(x, y) {
+                                let min = egui::pos2(
+                                    rect.left() + (x + quiet) as f32 * scale,
+                                    rect.top() + (y + quiet) as f32 * scale,
+                                );
+                                painter.rect_filled(
+                                    egui::Rect::from_min_size(min, egui::vec2(scale, scale)),
+                                    0.0,
+                                    egui::Color32::BLACK,
+                                );
+                            }
+                        }
+                    }
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{}  ·  {}",
+                            app.info.hotspot_ssid, app.info.hotspot_password
+                        ))
+                        .size(12.0)
+                        .color(pal.text_muted),
+                    );
+                });
+                ui.add_space(8.0);
+            }
+        }
     });
 
     spacer(ui, 16.0);
