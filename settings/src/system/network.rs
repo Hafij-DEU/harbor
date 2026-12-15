@@ -372,45 +372,49 @@ fn hotspot_config_path() -> std::path::PathBuf {
         .join("hotspot.json")
 }
 
-fn default_p2p_ssid() -> String {
+fn default_hotspot_ssid() -> String {
     let host: String = sh("hostname 2>/dev/null")
         .trim()
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-        .take(18)
+        .take(20)
         .collect();
     if host.is_empty() {
-        "DIRECT-HB-Harbor".to_owned()
+        "Harbor-Hotspot".to_owned()
     } else {
-        format!("DIRECT-HB-{host}")
+        format!("{host}-Hotspot")
     }
 }
 
-/// Load or create a persistent Wi-Fi Direct P2P-GO SSID (`DIRECT-HB-*`) and password so phones
-/// reconnect automatically with the same credentials every time.
+/// Load or create a persistent hotspot SSID and password so phones reconnect automatically.
 pub fn saved_hotspot_creds() -> (String, String) {
     let path = hotspot_config_path();
-    let mut existing_pass: Option<String> = None;
     if let Ok(raw) = std::fs::read_to_string(&path) {
         if let Ok(cfg) = serde_json::from_str::<SavedHotspot>(&raw) {
-            if cfg.password.len() >= 8 {
-                if cfg.ssid.starts_with("DIRECT-") && cfg.ssid.len() >= 10 && cfg.ssid.len() <= 32 {
-                    return (cfg.ssid, cfg.password);
+            if !cfg.ssid.is_empty() && cfg.ssid.len() <= 32 && cfg.password.len() >= 8 {
+                if cfg.ssid.starts_with("DIRECT-HB-") {
+                    let ssid = default_hotspot_ssid();
+                    let updated = SavedHotspot {
+                        ssid: ssid.clone(),
+                        password: cfg.password.clone(),
+                    };
+                    if let Ok(json) = serde_json::to_string_pretty(&updated) {
+                        let _ = std::fs::write(&path, json);
+                    }
+                    return (ssid, cfg.password);
                 }
-                existing_pass = Some(cfg.password);
+                return (cfg.ssid, cfg.password);
             }
         }
     }
-    let ssid = default_p2p_ssid();
-    let password = existing_pass.unwrap_or_else(|| {
-        format!(
-            "harbor{:04}",
-            (std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs() % 10000)
-                .unwrap_or(2026))
-        )
-    });
+    let ssid = default_hotspot_ssid();
+    let password = format!(
+        "harbor{:04}",
+        (std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() % 10000)
+            .unwrap_or(2026))
+    );
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -424,24 +428,33 @@ pub fn saved_hotspot_creds() -> (String, String) {
     (ssid, password)
 }
 
-/// Returns `(active, ssid, password)` for the Harbor concurrent Wi-Fi Direct hotspot.
+/// Returns `(active, ssid, password)` for the Harbor concurrent hotspot.
 pub fn hotspot_status() -> (bool, String, String) {
     let (saved_ssid, saved_password) = saved_hotspot_creds();
     let state_dir = std::path::Path::new(HARBOR_HOTSPOT_STATE_DIR);
     if let Ok(iface) = std::fs::read_to_string(state_dir.join("iface")) {
         let iface = iface.trim();
-        if !iface.is_empty() && std::path::Path::new("/sys/class/net").join(iface).exists() {
-            let ssid = std::fs::read_to_string(state_dir.join("ssid"))
-                .ok()
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty())
-                .unwrap_or(saved_ssid);
-            let password = std::fs::read_to_string(state_dir.join("password"))
-                .ok()
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty())
-                .unwrap_or(saved_password);
-            return (true, ssid, password);
+        let pid_alive = std::fs::read_to_string(state_dir.join("hostapd.pid"))
+            .ok()
+            .map(|p| p.trim().to_owned())
+            .filter(|p| !p.is_empty())
+            .map(|p| std::path::Path::new("/proc").join(p).exists())
+            .unwrap_or(false);
+        if pid_alive && !iface.is_empty() && std::path::Path::new("/sys/class/net").join(iface).exists() {
+            let info = sh(&format!("iw dev {} info 2>/dev/null", shell_quote(iface)));
+            if info.contains("channel ") {
+                let ssid = std::fs::read_to_string(state_dir.join("ssid"))
+                    .ok()
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(saved_ssid);
+                let password = std::fs::read_to_string(state_dir.join("password"))
+                    .ok()
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(saved_password);
+                return (true, ssid, password);
+            }
         }
     }
     let nm_active = sh("nmcli -t -f NAME connection show --active 2>/dev/null")
@@ -450,30 +463,25 @@ pub fn hotspot_status() -> (bool, String, String) {
     (nm_active, saved_ssid, saved_password)
 }
 
-/// Start or stop a concurrent Mobile Hotspot using Wi-Fi Direct Autonomous Group Owner (`P2P-GO`),
-/// the exact same virtual-adapter architecture Windows Mobile Hotspot uses on Intel Wi-Fi cards.
-/// This keeps the router Wi-Fi connected (even on 5 GHz, using `#channels <= 2`) and shares internet
-/// via NAT + DHCP without NetworkManager fighting over a second `managed` interface.
+/// Start or stop a concurrent Mobile Hotspot (`harbor-ap0`) via standalone `hostapd` + `dnsmasq`
+/// + NAT while keeping the router Wi-Fi connected. NetworkManager is explicitly configured to leave
+/// `harbor-ap0` unmanaged so it never fights over `wpa_supplicant` or switches it to station mode.
 pub fn set_hotspot_enabled(on: bool) -> Result<(), String> {
     if !on {
         let _ = Command::new("nmcli")
             .args(["connection", "delete", "id", HARBOR_HOTSPOT_PROFILE])
             .output();
         let state_dir = std::path::Path::new(HARBOR_HOTSPOT_STATE_DIR);
-        let has_p2p = state_dir.exists()
-            || sh("ls -d /sys/class/net/p2p-*-* 2>/dev/null")
-                .lines()
-                .any(|l| !l.contains("p2p-dev-"));
-        if has_p2p {
+        let has_ap = state_dir.exists() || std::path::Path::new("/sys/class/net/harbor-ap0").exists();
+        if has_ap {
             let stop_script = r#"
 STATE_DIR="/run/harbor-hotspot"
-CTRL_DIR="/run/wpa_supplicant"
-[ -d "$CTRL_DIR" ] || CTRL_DIR="/var/run/wpa_supplicant"
-if [ -f "$STATE_DIR/dnsmasq.pid" ]; then
-  kill "$(cat "$STATE_DIR/dnsmasq.pid")" 2>/dev/null || true
-fi
-GO_IF="$(cat "$STATE_DIR/iface" 2>/dev/null || true)"
-P2P_IF="$(cat "$STATE_DIR/p2p_if" 2>/dev/null || true)"
+for pf in "$STATE_DIR/dnsmasq.pid" "$STATE_DIR/hostapd.pid"; do
+  if [ -f "$pf" ]; then
+    kill "$(cat "$pf")" 2>/dev/null || true
+  fi
+done
+GO_IF="$(cat "$STATE_DIR/iface" 2>/dev/null || echo harbor-ap0)"
 UPLINK="$(cat "$STATE_DIR/uplink" 2>/dev/null || true)"
 if [ -n "$GO_IF" ]; then
   iptables -D INPUT -i "$GO_IF" -p udp --dport 67:68 -j ACCEPT 2>/dev/null || true
@@ -483,9 +491,7 @@ if [ -n "$GO_IF" ]; then
     iptables -D FORWARD -i "$UPLINK" -o "$GO_IF" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
     iptables -t nat -D POSTROUTING -s 10.42.10.0/24 -o "$UPLINK" -j MASQUERADE 2>/dev/null || true
   fi
-  if [ -n "$P2P_IF" ]; then
-    wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" p2p_group_remove "$GO_IF" >/dev/null 2>&1 || true
-  fi
+  ip link set "$GO_IF" down 2>/dev/null || true
   /usr/sbin/iw dev "$GO_IF" del 2>/dev/null || iw dev "$GO_IF" del 2>/dev/null || true
 fi
 rm -rf "$STATE_DIR"
@@ -525,157 +531,145 @@ rm -rf "$STATE_DIR"
         ));
     };
 
-    // Match the active 2.4 GHz channel if already on 2.4 GHz (zero channel switching),
-    // otherwise use 2.4 GHz ch 6 (2437 MHz, no-IR-free) while main Wi-Fi stays on 5 GHz.
-    let active_freq: u32 = sh(&format!(
-        "iw dev {} info 2>/dev/null | sed -n 's/.*channel [0-9]* (\\([0-9]*\\) MHz).*/\\1/p'",
-        shell_quote(&dev)
-    ))
-    .trim()
-    .parse()
-    .unwrap_or(0);
-    let target_freq = if (2412..=2472).contains(&active_freq) {
-        active_freq.to_string()
-    } else {
-        "2437".to_owned()
+    let parse_chan = |ifname: &str| -> (Option<u32>, u32) {
+        let info = sh(&format!("iw dev {} info 2>/dev/null", shell_quote(ifname)));
+        for line in info.lines() {
+            let t = line.trim();
+            if let Some(rest) = t.strip_prefix("channel ") {
+                let mut parts = rest.split_whitespace();
+                let ch = parts.next().and_then(|s| s.parse::<u32>().ok());
+                let freq = parts
+                    .next()
+                    .and_then(|s| s.trim_start_matches('(').parse::<u32>().ok())
+                    .unwrap_or(0);
+                return (ch, freq);
+            }
+        }
+        (None, 0)
     };
+
+    // Intel Linux blocks AP on 5 GHz (no-IR) and requires STA+AP on the same channel (#channels <= 1).
+    let (mut chan, mut freq) = parse_chan(&dev);
+    if freq >= 5000 {
+        if set_wifi_band("bg").is_ok() {
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+            let next = parse_chan(&dev);
+            chan = next.0;
+            freq = next.1;
+        }
+    }
+    let target_chan = chan.filter(|&c| (1..=13).contains(&c)).unwrap_or(6).to_string();
+    let _ = freq;
 
     let start_script = r#"
 set -e
 DEV="$1"
 SSID="$2"
 PASS="$3"
-FREQ="$4"
+CHAN="$4"
+AP_IF="harbor-ap0"
 STATE_DIR="/run/harbor-hotspot"
 mkdir -p "$STATE_DIR"
 chmod 755 "$STATE_DIR"
 
-CTRL_DIR="/run/wpa_supplicant"
-[ -d "$CTRL_DIR" ] || CTRL_DIR="/var/run/wpa_supplicant"
-if [ -S "$CTRL_DIR/p2p-dev-$DEV" ]; then
-  P2P_IF="p2p-dev-$DEV"
-elif [ -S "$CTRL_DIR/$DEV" ]; then
-  P2P_IF="$DEV"
-else
-  echo "wpa_supplicant control socket not found in $CTRL_DIR" >&2
+# Install hostapd once if not already present (needed for standalone AP without NetworkManager conflict)
+if ! command -v hostapd >/dev/null 2>&1 && [ ! -x /usr/sbin/hostapd ]; then
+  DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1 || true
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends hostapd >/dev/null 2>&1
+  systemctl disable --now hostapd >/dev/null 2>&1 || true
+fi
+HOSTAPD_BIN="$(command -v hostapd || echo /usr/sbin/hostapd)"
+if [ ! -x "$HOSTAPD_BIN" ]; then
+  echo "hostapd is required for concurrent Wi-Fi + Hotspot and could not be installed." >&2
   exit 1
 fi
 
-if [ -f "$STATE_DIR/dnsmasq.pid" ]; then
-  kill "$(cat "$STATE_DIR/dnsmasq.pid")" 2>/dev/null || true
-  rm -f "$STATE_DIR/dnsmasq.pid"
+# Permanently keep NetworkManager off harbor-ap0 without touching main Wi-Fi
+NM_CONF="/etc/NetworkManager/conf.d/99-harbor-ap.conf"
+if [ ! -f "$NM_CONF" ]; then
+  printf '[keyfile]\nunmanaged-devices=interface-name:harbor-ap0\n' > "$NM_CONF"
+  nmcli general reload >/dev/null 2>&1 || true
 fi
-for old in /sys/class/net/p2p-"$DEV"-* /sys/class/net/p2p-*; do
-  [ -e "$old" ] || continue
-  bn="$(basename "$old")"
-  case "$bn" in p2p-dev-*) continue ;; esac
-  wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" p2p_group_remove "$bn" >/dev/null 2>&1 || true
+
+# Clean up any previous session
+for pf in "$STATE_DIR/dnsmasq.pid" "$STATE_DIR/hostapd.pid"; do
+  if [ -f "$pf" ]; then
+    kill "$(cat "$pf")" 2>/dev/null || true
+    rm -f "$pf"
+  fi
 done
-
-for nid in $(wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" list_networks 2>/dev/null | awk 'NR>1 && $2 ~ /^DIRECT-HB-/ {print $1}'); do
-  wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" remove_network "$nid" >/dev/null 2>&1 || true
-done
-
-STARTED=0
-NET_ID="$(wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" add_network 2>/dev/null | tail -n1 | tr -d '[:space:]')"
-if [ -n "$NET_ID" ] && [ "$NET_ID" != "FAIL" ]; then
-  wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" set_network "$NET_ID" ssid "\"$SSID\"" >/dev/null 2>&1 || true
-  wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" set_network "$NET_ID" psk "\"$PASS\"" >/dev/null 2>&1 || true
-  wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" set_network "$NET_ID" key_mgmt WPA-PSK >/dev/null 2>&1 || true
-  wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" set_network "$NET_ID" proto RSN >/dev/null 2>&1 || true
-  wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" set_network "$NET_ID" pairwise CCMP >/dev/null 2>&1 || true
-  wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" set_network "$NET_ID" auth_alg OPEN >/dev/null 2>&1 || true
-  wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" set_network "$NET_ID" mode 3 >/dev/null 2>&1 || true
-  wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" set_network "$NET_ID" disabled 2 >/dev/null 2>&1 || true
-  RES="$(wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" p2p_group_add persistent="$NET_ID" freq="$FREQ" 2>&1 || true)"
-  if echo "$RES" | grep -q "^OK"; then
-    STARTED=1
-  else
-    RES="$(wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" p2p_group_add persistent="$NET_ID" 2>&1 || true)"
-    if echo "$RES" | grep -q "^OK"; then
-      STARTED=1
-    fi
-  fi
+if [ -e "/sys/class/net/$AP_IF" ]; then
+  ip link set "$AP_IF" down 2>/dev/null || true
+  /usr/sbin/iw dev "$AP_IF" del 2>/dev/null || iw dev "$AP_IF" del 2>/dev/null || true
 fi
 
-if [ "$STARTED" -eq 0 ]; then
-  RES="$(wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" p2p_group_add freq="$FREQ" 2>&1 || true)"
-  if echo "$RES" | grep -q "^OK"; then
-    STARTED=1
-  else
-    RES="$(wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" p2p_group_add 2>&1 || true)"
-    if echo "$RES" | grep -q "^OK"; then
-      STARTED=1
-    fi
-  fi
-fi
+# Derive a unique locally-administered MAC address for harbor-ap0 so mac80211/iwlwifi allows concurrent UP
+BASE_MAC="$(cat "/sys/class/net/$DEV/address" 2>/dev/null || echo "02:11:22:33:44:55")"
+IFS=: read -r m0 m1 m2 m3 m4 m5 <<EOF
+$BASE_MAC
+EOF
+b0=$(( (0x$m0 & 254) | 2 ))
+b5=$(( 0x$m5 ^ 4 ))
+AP_MAC="$(printf '%02x:%s:%s:%s:%s:%02x' "$b0" "$m1" "$m2" "$m3" "$m4" "$b5")"
 
-if [ "$STARTED" -eq 0 ] && [ "$P2P_IF" != "$DEV" ] && [ -S "$CTRL_DIR/$DEV" ]; then
-  P2P_IF="$DEV"
-  RES="$(wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" p2p_group_add freq="$FREQ" 2>&1 || true)"
-  if echo "$RES" | grep -q "^OK"; then
-    STARTED=1
-  else
-    RES="$(wpa_cli -p "$CTRL_DIR" -i "$P2P_IF" p2p_group_add 2>&1 || true)"
-    if echo "$RES" | grep -q "^OK"; then
-      STARTED=1
-    fi
-  fi
-fi
+(/usr/sbin/iw dev "$DEV" interface add "$AP_IF" type __ap 2>/dev/null || iw dev "$DEV" interface add "$AP_IF" type __ap)
+nmcli device set "$AP_IF" managed no >/dev/null 2>&1 || true
+ip link set dev "$AP_IF" down 2>/dev/null || true
+ip link set dev "$AP_IF" address "$AP_MAC" 2>/dev/null || true
 
-if [ "$STARTED" -eq 0 ]; then
-  echo "Wi-Fi Direct P2P-GO failed on $P2P_IF: $RES" >&2
+cat > "$STATE_DIR/hostapd.conf" <<EOF
+interface=$AP_IF
+driver=nl80211
+ssid=$SSID
+hw_mode=g
+channel=$CHAN
+ieee80211n=1
+wmm_enabled=1
+auth_algs=1
+ignore_broadcast_ssid=0
+wpa=2
+wpa_passphrase=$PASS
+wpa_key_mgmt=WPA-PSK
+rsn_pairwise=CCMP
+EOF
+chmod 600 "$STATE_DIR/hostapd.conf"
+
+rm -f "$STATE_DIR/hostapd.log"
+if ! "$HOSTAPD_BIN" -B -P "$STATE_DIR/hostapd.pid" -f "$STATE_DIR/hostapd.log" "$STATE_DIR/hostapd.conf"; then
+  tail -n 10 "$STATE_DIR/hostapd.log" >&2 2>/dev/null || echo "hostapd failed to start on $AP_IF (channel $CHAN)." >&2
+  /usr/sbin/iw dev "$AP_IF" del 2>/dev/null || iw dev "$AP_IF" del 2>/dev/null || true
   exit 1
 fi
 
-GO_IF=""
-for _ in $(seq 1 25); do
-  for cand in /sys/class/net/p2p-"$DEV"-* /sys/class/net/p2p-*; do
-    [ -e "$cand" ] || continue
-    bn="$(basename "$cand")"
-    case "$bn" in p2p-dev-*) continue ;; esac
-    GO_IF="$bn"
-    break
-  done
-  [ -n "$GO_IF" ] && break
-  sleep 0.2
-done
-if [ -z "$GO_IF" ]; then
-  echo "Wi-Fi Direct virtual interface did not appear after p2p_group_add." >&2
+sleep 0.6
+if [ ! -f "$STATE_DIR/hostapd.pid" ] || ! kill -0 "$(cat "$STATE_DIR/hostapd.pid")" 2>/dev/null || ! iw dev "$AP_IF" info 2>/dev/null | grep -q "channel "; then
+  tail -n 10 "$STATE_DIR/hostapd.log" >&2 2>/dev/null || echo "hostapd exited on $AP_IF (channel $CHAN)." >&2
+  /usr/sbin/iw dev "$AP_IF" del 2>/dev/null || iw dev "$AP_IF" del 2>/dev/null || true
   exit 1
 fi
 
-sleep 0.4
-LIVE_SSID="$(wpa_cli -p "$CTRL_DIR" -i "$GO_IF" status 2>/dev/null | sed -n 's/^ssid=//p' | head -n1)"
-LIVE_PASS="$(wpa_cli -p "$CTRL_DIR" -i "$GO_IF" p2p_get_passphrase 2>/dev/null | tail -n1 | tr -d '\r')"
-[ -n "$LIVE_SSID" ] || LIVE_SSID="$SSID"
-if [ -z "$LIVE_PASS" ] || [ "$LIVE_PASS" = "FAIL" ]; then
-  LIVE_PASS="$PASS"
-fi
-
-nmcli device set "$GO_IF" managed no >/dev/null 2>&1 || true
-ip addr flush dev "$GO_IF" 2>/dev/null || true
-ip addr add 10.42.10.1/24 dev "$GO_IF"
-ip link set "$GO_IF" up
+ip addr flush dev "$AP_IF" 2>/dev/null || true
+ip addr add 10.42.10.1/24 dev "$AP_IF"
+ip link set "$AP_IF" up
 
 UPLINK="$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
 [ -n "$UPLINK" ] || UPLINK="$DEV"
 
 sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
-iptables -C INPUT -i "$GO_IF" -p udp --dport 67:68 -j ACCEPT 2>/dev/null || \
-  iptables -I INPUT 1 -i "$GO_IF" -p udp --dport 67:68 -j ACCEPT
-iptables -C INPUT -i "$GO_IF" -s 10.42.10.0/24 -j ACCEPT 2>/dev/null || \
-  iptables -I INPUT 1 -i "$GO_IF" -s 10.42.10.0/24 -j ACCEPT
-iptables -C FORWARD -i "$GO_IF" -o "$UPLINK" -j ACCEPT 2>/dev/null || \
-  iptables -I FORWARD 1 -i "$GO_IF" -o "$UPLINK" -j ACCEPT
-iptables -C FORWARD -i "$UPLINK" -o "$GO_IF" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || \
-  iptables -I FORWARD 1 -i "$UPLINK" -o "$GO_IF" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+iptables -C INPUT -i "$AP_IF" -p udp --dport 67:68 -j ACCEPT 2>/dev/null || \
+  iptables -I INPUT 1 -i "$AP_IF" -p udp --dport 67:68 -j ACCEPT
+iptables -C INPUT -i "$AP_IF" -s 10.42.10.0/24 -j ACCEPT 2>/dev/null || \
+  iptables -I INPUT 1 -i "$AP_IF" -s 10.42.10.0/24 -j ACCEPT
+iptables -C FORWARD -i "$AP_IF" -o "$UPLINK" -j ACCEPT 2>/dev/null || \
+  iptables -I FORWARD 1 -i "$AP_IF" -o "$UPLINK" -j ACCEPT
+iptables -C FORWARD -i "$UPLINK" -o "$AP_IF" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || \
+  iptables -I FORWARD 1 -i "$UPLINK" -o "$AP_IF" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
 iptables -t nat -C POSTROUTING -s 10.42.10.0/24 -o "$UPLINK" -j MASQUERADE 2>/dev/null || \
   iptables -t nat -I POSTROUTING 1 -s 10.42.10.0/24 -o "$UPLINK" -j MASQUERADE
 
 /usr/sbin/dnsmasq \
   --conf-file=/dev/null \
-  --interface="$GO_IF" \
+  --interface="$AP_IF" \
   --bind-interfaces \
   --except-interface=lo \
   --listen-address=10.42.10.1 \
@@ -688,12 +682,11 @@ iptables -t nat -C POSTROUTING -s 10.42.10.0/24 -o "$UPLINK" -j MASQUERADE 2>/de
   --dhcp-leasefile="$STATE_DIR/dnsmasq.leases" \
   --pid-file="$STATE_DIR/dnsmasq.pid"
 
-printf '%s\n' "$GO_IF" > "$STATE_DIR/iface"
-printf '%s\n' "$P2P_IF" > "$STATE_DIR/p2p_if"
+printf '%s\n' "$AP_IF" > "$STATE_DIR/iface"
 printf '%s\n' "$UPLINK" > "$STATE_DIR/uplink"
-printf '%s\n' "$LIVE_SSID" > "$STATE_DIR/ssid"
-printf '%s\n' "$LIVE_PASS" > "$STATE_DIR/password"
-chmod 644 "$STATE_DIR/iface" "$STATE_DIR/p2p_if" "$STATE_DIR/uplink" "$STATE_DIR/ssid"
+printf '%s\n' "$SSID" > "$STATE_DIR/ssid"
+printf '%s\n' "$PASS" > "$STATE_DIR/password"
+chmod 644 "$STATE_DIR/iface" "$STATE_DIR/uplink" "$STATE_DIR/ssid"
 if [ -n "${PKEXEC_UID:-}" ]; then
   chown "$PKEXEC_UID" "$STATE_DIR/password" 2>/dev/null || true
   chmod 600 "$STATE_DIR/password" 2>/dev/null || chmod 644 "$STATE_DIR/password"
@@ -703,7 +696,7 @@ fi
 "#;
 
     let pk = Command::new("pkexec")
-        .args(["sh", "-c", start_script, "--", &dev, &ssid, &password, &target_freq])
+        .args(["sh", "-c", start_script, "--", &dev, &ssid, &password, &target_chan])
         .output()
         .map_err(|e| format!("Could not run pkexec: {e}"))?;
     if pk.status.success() {
@@ -713,7 +706,7 @@ fi
         let out = String::from_utf8_lossy(&pk.stdout).trim().to_owned();
         let msg = if !err.is_empty() { err } else { out };
         Err(if msg.is_empty() {
-            "Authentication cancelled or failed while starting Wi-Fi Direct hotspot.".to_owned()
+            "Authentication cancelled or failed while starting hotspot.".to_owned()
         } else {
             msg
         })
