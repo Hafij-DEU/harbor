@@ -137,6 +137,8 @@ pub fn accounts(app: &mut App, ui: &mut Ui) {
         if let Ok(result) = rx.try_recv() {
             app.face_busy = false;
             app.face_rx = None;
+            app.face_preview = None;
+            app.face_preview_status.clear();
             app.face = crate::system::face_status(&app.info.user);
             match result {
                 Ok(msg) => app.notify(msg),
@@ -144,7 +146,29 @@ pub fn accounts(app: &mut App, ui: &mut Ui) {
             }
         }
     }
-    if !app.face_busy && app.face_last_poll.elapsed() > std::time::Duration::from_secs(3) {
+    if app.face_busy {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(66));
+        if let Ok(s) = std::fs::read_to_string("/run/harbor-face-preview/status.txt") {
+            app.face_preview_status = s.trim().to_owned();
+        }
+        if let Ok(bytes) = std::fs::read("/run/harbor-face-preview/frame.png") {
+            if let Ok(img) = image::load_from_memory(&bytes) {
+                let rgba = img.to_rgba8();
+                let size = [rgba.width() as usize, rgba.height() as usize];
+                let color_image = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+                match &mut app.face_preview {
+                    Some(tex) => tex.set(color_image, egui::TextureOptions::LINEAR),
+                    None => {
+                        app.face_preview = Some(ui.ctx().load_texture(
+                            "harbor_face_preview",
+                            color_image,
+                            egui::TextureOptions::LINEAR,
+                        ));
+                    }
+                }
+            }
+        }
+    } else if app.face_last_poll.elapsed() > std::time::Duration::from_secs(3) {
         app.face_last_poll = std::time::Instant::now();
         app.face = crate::system::face_status(&app.info.user);
     }
@@ -167,7 +191,11 @@ pub fn accounts(app: &mut App, ui: &mut Ui) {
     widgets::section_label(ui, &pal, "Face Unlock (PAM)");
     widgets::card(ui, &pal, |ui| {
         let status_sub = if app.face_busy {
-            "Working… look at your webcam if enrolling or testing".to_owned()
+            if app.face_preview_status.is_empty() {
+                "Starting camera…".to_owned()
+            } else {
+                app.face_preview_status.clone()
+            }
         } else if !app.face.camera {
             "No webcam detected on /dev/video0..3".to_owned()
         } else if app.face.enrolled {
@@ -188,6 +216,28 @@ pub fn accounts(app: &mut App, ui: &mut Ui) {
             &status_sub,
             Right::None,
         );
+        if app.face_busy {
+            ui.add_space(8.0);
+            ui.vertical_centered(|ui| {
+                if let Some(tex) = &app.face_preview {
+                    ui.add(
+                        egui::Image::new((tex.id(), egui::vec2(320.0, 240.0)))
+                            .corner_radius(10.0),
+                    );
+                } else {
+                    ui.label(
+                        egui::RichText::new(if app.face_preview_status.is_empty() {
+                            "Preparing camera preview…"
+                        } else {
+                            &app.face_preview_status
+                        })
+                        .size(13.0)
+                        .color(pal.text_muted),
+                    );
+                }
+            });
+            ui.add_space(6.0);
+        }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.add_space(ROW_PAD);

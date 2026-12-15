@@ -97,6 +97,8 @@ pub struct App {
     pub face_busy: bool,
     pub face_rx: Option<Receiver<Result<String, String>>>,
     pub face_last_poll: Instant,
+    pub face_preview: Option<egui::TextureHandle>,
+    pub face_preview_status: String,
     wallpaper_rx: Option<Receiver<Result<String, String>>>,
     petals_rx: Option<Receiver<Result<(String, String), String>>>,
     /// The account picture, drawn in every avatar.
@@ -335,6 +337,8 @@ impl App {
             face_busy: false,
             face_rx: None,
             face_last_poll: Instant::now() - Duration::from_secs(10),
+            face_preview: None,
+            face_preview_status: String::new(),
             wallpaper_rx: None,
             petals_rx: None,
             photo: None,

@@ -13,10 +13,11 @@ from pathlib import Path
 DATA_DIR = Path("/etc/harbor-face")
 MODELS_DIR = DATA_DIR / "models"
 BACKUP_DIR = DATA_DIR / "pam-backups"
+PREVIEW_DIR = Path("/run/harbor-face-preview")
 CANONICAL_BIN = Path("/usr/local/bin/harbor-face")
 
-YUNET_URL = "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
-SFACE_URL = "https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx"
+YUNET_URL = "https://github.com/Hafij-DEU/harbor/releases/download/face-models-v1/yunet.onnx"
+SFACE_URL = "https://github.com/Hafij-DEU/harbor/releases/download/face-models-v1/sface.onnx"
 YUNET_PATH = MODELS_DIR / "yunet.onnx"
 SFACE_PATH = MODELS_DIR / "sface.onnx"
 
@@ -152,6 +153,53 @@ def load_models():
     raise RuntimeError("Face detection models unavailable (check internet connection for first setup).")
 
 
+def set_preview_status(text: str) -> None:
+    try:
+        PREVIEW_DIR.mkdir(parents=True, exist_ok=True, mode=0o755)
+        os.chmod(PREVIEW_DIR, 0o755)
+        tmp = PREVIEW_DIR / "status.tmp"
+        tmp.write_text(text, encoding="utf-8")
+        os.chmod(tmp, 0o644)
+        tmp.replace(PREVIEW_DIR / "status.txt")
+    except Exception:
+        pass
+
+
+def write_preview_frame(frame, box, label: str, progress: float) -> None:
+    try:
+        import cv2
+        PREVIEW_DIR.mkdir(parents=True, exist_ok=True, mode=0o755)
+        vis = frame.copy()
+        h, w = vis.shape[:2]
+        if box is not None:
+            x, y, bw, bh = [int(v) for v in box]
+            cv2.rectangle(vis, (x, y), (x + bw, y + bh), (80, 220, 120), 3)
+        # Mirror horizontally for natural selfie preview
+        vis = cv2.flip(vis, 1)
+        vis = cv2.resize(vis, (360, 270))
+        # Bottom progress bar
+        bar_w = int(340 * max(0.0, min(1.0, progress)))
+        cv2.rectangle(vis, (10, 250), (350, 260), (40, 40, 40), -1)
+        if bar_w > 0:
+            cv2.rectangle(vis, (10, 250), (10 + bar_w, 260), (80, 220, 120), -1)
+        cv2.putText(vis, label, (12, 240), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (255, 255, 255), 2, cv2.LINE_AA)
+        tmp = PREVIEW_DIR / "frame.tmp.png"
+        ok, buf = cv2.imencode(".png", vis, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+        if ok:
+            tmp.write_bytes(buf.tobytes())
+            os.chmod(tmp, 0o644)
+            tmp.replace(PREVIEW_DIR / "frame.png")
+    except Exception:
+        pass
+
+
+def clear_preview() -> None:
+    try:
+        shutil.rmtree(PREVIEW_DIR, ignore_errors=True)
+    except Exception:
+        pass
+
+
 def extract_feature(frame, model_bundle):
     import cv2
     import numpy as np
@@ -162,51 +210,65 @@ def extract_feature(frame, model_bundle):
         det.setInputSize((w, h))
         _, faces = det.detect(frame)
         if faces is None or len(faces) == 0:
-            return None
-        # Pick largest face
+            return None, None
         face = max(faces, key=lambda f: float(f[2] * f[3]))
         if float(face[2]) < 60 or float(face[3]) < 60:
-            return None
+            return None, None
+        box = (float(face[0]), float(face[1]), float(face[2]), float(face[3]))
         aligned = rec.alignCrop(frame, face)
         feat = rec.feature(aligned).astype(np.float32).reshape(-1)
         norm = float(np.linalg.norm(feat))
-        return feat / norm if norm > 1e-6 else None
+        return (feat / norm if norm > 1e-6 else None), box
 
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     gray = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
     faces = det.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=5, minSize=(70, 70))
     if len(faces) == 0:
-        return None
+        return None, None
     x, y, w, h = max(faces, key=lambda r: r[2] * r[3])
     roi = cv2.resize(gray[y : y + h, x : x + w], (64, 64)).astype(np.float32)
     vec = roi.reshape(-1)
     vec -= float(vec.mean())
     norm = float(np.linalg.norm(vec))
-    return vec / norm if norm > 1e-6 else None
+    return (vec / norm if norm > 1e-6 else None), (float(x), float(y), float(w), float(h))
 
 
 def cmd_enroll(user: str) -> int:
     import numpy as np
 
-    ensure_root_setup()
-    models = load_models()
-    cap = open_camera()
+    set_preview_status("Preparing camera & face models…")
+    try:
+        ensure_root_setup()
+        models = load_models()
+        set_preview_status("Opening webcam…")
+        cap = open_camera()
+    except Exception as e:
+        clear_preview()
+        print(str(e), file=sys.stderr)
+        return 1
+
     samples = []
-    deadline = time.monotonic() + 10.0
+    deadline = time.monotonic() + 12.0
     try:
         while len(samples) < 10 and time.monotonic() < deadline:
             ok, frame = cap.read()
             if not ok or frame is None:
                 time.sleep(0.05)
                 continue
-            feat = extract_feature(frame, models)
+            feat, box = extract_feature(frame, models)
             if feat is not None:
                 samples.append(feat)
+                lbl = f"Enrolling face: {len(samples)}/10"
+                set_preview_status(f"Look at your webcam · Captured {len(samples)} / 10 samples")
+                write_preview_frame(frame, box, lbl, len(samples) / 10.0)
                 time.sleep(0.18)
             else:
+                set_preview_status(f"Position your face in front of the webcam ({len(samples)} / 10)")
+                write_preview_frame(frame, None, "Looking for face...", len(samples) / 10.0)
                 time.sleep(0.05)
     finally:
         cap.release()
+        clear_preview()
 
     if len(samples) < 5:
         print("Could not detect a clear face. Look directly at the webcam in good lighting and try again.", file=sys.stderr)
@@ -239,12 +301,15 @@ def cmd_auth(user: str, verbose: bool = False) -> int:
 
     import numpy as np
 
+    if verbose:
+        set_preview_status("Opening webcam to test face…")
     try:
         stored = np.load(dp)
         models = load_models()
         cap = open_camera()
     except Exception as e:
         if verbose:
+            clear_preview()
             print(str(e), file=sys.stderr)
         return 1
 
@@ -258,13 +323,18 @@ def cmd_auth(user: str, verbose: bool = False) -> int:
             if not ok or frame is None:
                 time.sleep(0.04)
                 continue
-            feat = extract_feature(frame, models)
+            feat, box = extract_feature(frame, models)
             if feat is None or feat.shape[0] != stored.shape[1]:
+                if verbose:
+                    write_preview_frame(frame, None, "Looking for face...", 0.2)
                 continue
             scores = stored @ feat
             score = float(np.max(scores))
             if score > best:
                 best = score
+            if verbose:
+                set_preview_status(f"Testing face · Match {int(score * 100)}%")
+                write_preview_frame(frame, box, f"Match: {int(score * 100)}%", min(1.0, score / threshold))
             if score >= threshold:
                 hits += 1
                 if hits >= 2:
@@ -275,6 +345,8 @@ def cmd_auth(user: str, verbose: bool = False) -> int:
                 hits = 0
     finally:
         cap.release()
+        if verbose:
+            clear_preview()
 
     if verbose:
         print(f"Face did not match (best score {int(best * 100)}%, threshold {int(threshold * 100)}%).", file=sys.stderr)
