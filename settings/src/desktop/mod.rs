@@ -10,7 +10,6 @@ mod fusion;
 mod gsettings;
 mod startup;
 
-use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver};
 
 use eframe::egui::{self, RichText, Ui};
@@ -29,8 +28,7 @@ pub(crate) enum Done {
     Message(Result<String, String>),
     Extensions(Vec<Extension>),
     Found(Result<Vec<Found>, String>),
-    Options(String, Vec<Opt>),
-    FusionInstalled(Result<String, String>),
+    CompanionInstalled(Result<String, String>),
 }
 
 #[derive(Default)]
@@ -44,9 +42,7 @@ pub struct State {
     query: String,
     found: Vec<Found>,
     searching: bool,
-    open: std::collections::HashSet<String>,
-    options: HashMap<String, Vec<Opt>>,
-    fusion_installing: bool,
+    companion_installing: bool,
 }
 
 fn section_title(ui: &mut Ui, app: &App, text: &str) {
@@ -99,40 +95,12 @@ fn show(app: &mut App, ui: &mut Ui, only: Option<usize>) {
     match only {
         None => {
             plan.extend(SECTIONS.iter().map(|s| (*s, Some(*s))));
-            plan.extend(FUSION_GROUPS.iter().map(|g| (*g, Some(*g))));
         }
         Some(i) if i < SECTIONS.len() => plan.push((SECTIONS[i], None)),
-        // One Fusion Desk group on its own page.
-        Some(i) if i > FUSION_INDEX && i <= FUSION_INDEX + FUSION_GROUPS.len() => {
-            plan.push((FUSION_GROUPS[i - FUSION_INDEX - 1], None))
-        }
-        Some(FUSION_INDEX) => plan.extend(
-            FUSION_GROUPS
-                .iter()
-                .map(|g| (*g, Some(g.trim_start_matches("Fusion Desk · ")))),
-        ),
         Some(_) => {}
     }
     let mut set: Option<(usize, String)> = None;
-    let mut fusion_shown = false;
-    // Group pages skip the status card unless Fusion Desk is missing (then
-    // it holds the Install button).
-    let fusion_missing = !app
-        .desk
-        .loaded
-        .as_ref()
-        .is_some_and(|l| l.values.keys().any(|k| k.starts_with(FUSION_SCHEMA)));
-    let fusion_card = only.is_none() || only == Some(FUSION_INDEX) || fusion_missing;
     for (section, heading) in plan {
-        if section.starts_with("Fusion Desk") && !fusion_shown && fusion_card {
-            fusion_shown = true;
-            if only.is_none() {
-                section_title(ui, app, "Fusion Desk");
-            } else {
-                ui.add_space(14.0);
-            }
-            fusion_header(app, ui);
-        }
         let rows: Vec<usize> = ITEMS
             .iter()
             .enumerate()
@@ -291,16 +259,8 @@ fn show(app: &mut App, ui: &mut Ui, only: Option<usize>) {
 /// the whole Desktop page), for "Restore Ubuntu defaults".
 pub(crate) fn reset_keys(only: Option<usize>) -> Vec<(&'static str, &'static str)> {
     let names: Vec<&str> = match only {
-        None => SECTIONS
-            .iter()
-            .chain(FUSION_GROUPS.iter())
-            .copied()
-            .collect(),
+        None => SECTIONS.to_vec(),
         Some(i) if i < SECTIONS.len() => vec![SECTIONS[i]],
-        Some(i) if i > FUSION_INDEX && i <= FUSION_INDEX + FUSION_GROUPS.len() => {
-            vec![FUSION_GROUPS[i - FUSION_INDEX - 1]]
-        }
-        Some(FUSION_INDEX) => FUSION_GROUPS.to_vec(),
         Some(_) => Vec::new(),
     };
     let mut keys: Vec<(&'static str, &'static str)> = Vec::new();

@@ -2,18 +2,18 @@
 
 use std::process::Command;
 
-use eframe::egui::{RichText, Ui};
+use eframe::egui::Context;
 
 use super::*;
 use crate::app::App;
-use crate::icons::Icon;
-use crate::widgets::{self, Right, ROW_PAD};
 
 pub(crate) const FUSION_SCHEMA: &str = "org.gnome.shell.extensions.fusion-desk";
 
 pub(crate) const FUSION_UUID: &str = "fusion-desk@hafij-deu.github.io";
 
 pub(crate) const FUSION_REPO: &str = "Hafij-DEU/Fusion-desk-gnome-extension";
+
+const COMPANION_BIN: &str = "fusion-desk-control";
 
 /// Extension schemas are not in the system schema path: point gsettings at
 /// the extension's own `schemas` folder.
@@ -129,129 +129,98 @@ fn dconf_load(dir: &str, keyfile: &str) -> bool {
     }
 }
 
-/// Fusion Desk status: install it when missing, turn it on or off, open its
-/// own settings window.
-pub(crate) fn fusion_header(app: &mut App, ui: &mut Ui) {
-    let pal = app.pal();
-    let ctx = ui.ctx().clone();
-    poll(app, &ctx);
-    if app.desk.extensions.is_none() && !app.desk.ext_loading {
-        refresh_extensions(app, &ctx);
+/// Whether Fusion Desk Companion (`fusion-desk-control`) is installed.
+pub fn companion_installed() -> bool {
+    if std::path::Path::new("/usr/bin/fusion-desk-control").is_file() {
+        return true;
     }
-    let ext = app
-        .desk
-        .extensions
-        .as_ref()
-        .and_then(|list| list.iter().find(|e| e.uuid == FUSION_UUID).cloned());
-    let installing = app.desk.fusion_installing;
-    let mut verb: Option<&'static str> = None;
-    let mut install = false;
-    widgets::card(ui, &pal, |ui| match &ext {
-        None if app.desk.extensions.is_none() => {
-            ui.add_space(14.0);
-            ui.horizontal(|ui| {
-                ui.add_space(ROW_PAD);
-                ui.spinner();
-                ui.label(RichText::new("Looking for Fusion Desk…").color(pal.text_muted));
-            });
-            ui.add_space(14.0);
-        }
-        None => {
-            let sub = if installing {
-                "Downloading and installing the latest release…"
-            } else {
-                "Taskbar, start menu, widgets and glass in one GNOME extension. Not installed."
-            };
-            widgets::row(
-                ui,
-                &pal,
-                pal.accent,
-                Icon::Sparkle,
-                "Fusion Desk",
-                sub,
-                Right::None,
-            );
-            ui.horizontal(|ui| {
-                ui.add_space(ROW_PAD + 42.0);
-                if installing {
-                    ui.spinner();
-                } else if widgets::button(
-                    ui,
-                    &pal,
-                    pal.accent,
-                    "Install Fusion Desk",
-                    Some(Icon::Hub),
-                )
-                .clicked()
-                {
-                    install = true;
-                }
-            });
-            ui.add_space(12.0);
-        }
-        Some(e) => {
-            let mut on = e.enabled;
-            let sub = format!(
-                "Version {} · {}{}",
-                e.version,
-                state_text(e),
-                if e.pending.is_empty() {
-                    ""
-                } else {
-                    " · update applies after you sign in again"
-                }
-            );
-            if widgets::row(
-                ui,
-                &pal,
-                pal.accent,
-                Icon::Sparkle,
-                "Fusion Desk",
-                &sub,
-                Right::Switch(&mut on),
-            )
-            .toggled()
-            {
-                verb = Some(if on { "enable" } else { "disable" });
-            }
-            ui.horizontal(|ui| {
-                ui.add_space(ROW_PAD + 42.0);
-                if widgets::ghost_button(ui, &pal, "All Fusion Desk settings", None).clicked() {
-                    verb = Some("prefs");
-                }
-            });
-            ui.add_space(12.0);
-        }
-    });
-    if let Some(verb) = verb {
-        ext_action(app, &ctx, verb, FUSION_UUID.to_owned());
-    }
-    if install {
-        app.desk.fusion_installing = true;
-        spawn(app, &ctx, || Done::FusionInstalled(install_fusion()));
-    }
+    Command::new("which")
+        .arg(COMPANION_BIN)
+        .output()
+        .is_ok_and(|o| o.status.success())
 }
 
-/// Download the newest Fusion Desk release zip and install it for this user.
-pub(crate) fn install_fusion() -> Result<String, String> {
-    let dir = std::env::temp_dir().join(format!("win11-settings-fusion-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let zip = dir.join(format!("{FUSION_UUID}.shell-extension.zip"));
-    let url = format!(
-        "https://github.com/{FUSION_REPO}/releases/latest/download/{FUSION_UUID}.shell-extension.zip"
-    );
-    let zip_path = zip.to_string_lossy().into_owned();
-    run(
+/// Launch Fusion Desk Companion.
+pub fn open_companion() -> Result<(), String> {
+    Command::new(COMPANION_BIN)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Could not open Fusion Desk Companion: {e}"))
+}
+
+/// Download the latest Fusion Desk Companion `.deb` from GitHub and install it
+/// via `pkexec apt-get install -y` (prompting for the administrator password).
+pub fn start_install_companion(app: &mut App, ctx: &Context) {
+    if app.desk.companion_installing {
+        return;
+    }
+    app.desk.companion_installing = true;
+    spawn(app, ctx, || Done::CompanionInstalled(install_companion()));
+}
+
+fn install_companion() -> Result<String, String> {
+    let api = format!("https://api.github.com/repos/{FUSION_REPO}/releases/latest");
+    let json_text = run(
         "curl",
-        &["-fsSL", "--max-time", "300", "-o", &zip_path, &url],
+        &[
+            "-fsSL",
+            "--max-time",
+            "30",
+            "-H",
+            "Accept: application/vnd.github+json",
+            &api,
+        ],
     )
-    .map_err(|e| format!("Download failed: {e}"))?;
-    let res = run("gnome-extensions", &["install", "--force", &zip_path]);
-    let _ = std::fs::remove_file(&zip);
-    let _ = std::fs::remove_dir(&dir);
-    res.map_err(|e| format!("Install failed: {e}"))?;
-    // The running shell only loads new extensions after a new login on
-    // Wayland; enabling now makes it start then.
-    let _ = run("gnome-extensions", &["enable", FUSION_UUID]);
-    Ok("Fusion Desk installed. Sign out and back in to start it.".to_owned())
+    .map_err(|e| format!("Could not check GitHub releases: {e}"))?;
+    let v: serde_json::Value =
+        serde_json::from_str(&json_text).map_err(|e| format!("Invalid release data: {e}"))?;
+    let deb_url = v["assets"]
+        .as_array()
+        .and_then(|arr| {
+            arr.iter().find_map(|a| {
+                let name = a["name"].as_str()?;
+                if name.starts_with("fusion-desk-companion") && name.ends_with(".deb") {
+                    a["browser_download_url"].as_str().map(str::to_owned)
+                } else {
+                    None
+                }
+            })
+        })
+        .ok_or_else(|| "No Fusion Desk Companion .deb found in the latest release".to_owned())?;
+
+    let dir = std::env::temp_dir().join(format!("harbor-fdc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let deb = dir.join("fusion-desk-companion.deb");
+    let deb_path = deb.to_string_lossy().into_owned();
+    if let Err(e) = run(
+        "curl",
+        &["-fsSL", "--max-time", "300", "-o", &deb_path, &deb_url],
+    ) {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(format!("Download failed: {e}"));
+    }
+
+    let status = Command::new("pkexec")
+        .args(["apt-get", "install", "-y", &deb_path])
+        .output();
+    let _ = std::fs::remove_dir_all(&dir);
+    match status {
+        Ok(o) if o.status.success() => {
+            let _ = open_companion();
+            Ok("Fusion Desk Companion installed".to_owned())
+        }
+        Ok(o) if matches!(o.status.code(), Some(126) | Some(127)) => {
+            Err("Installation cancelled".to_owned())
+        }
+        Ok(o) => {
+            let err = String::from_utf8_lossy(&o.stderr)
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("Install failed")
+                .to_owned();
+            Err(format!("Install failed: {err}"))
+        }
+        Err(e) => Err(format!("Could not run pkexec: {e}")),
+    }
 }

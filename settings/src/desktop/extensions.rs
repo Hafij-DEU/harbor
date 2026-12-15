@@ -27,13 +27,6 @@ pub struct Extension {
     pub pending: String,
 }
 
-#[derive(Clone)]
-pub struct Opt {
-    pub key: String,
-    pub label: String,
-    pub on: bool,
-}
-
 /// Run `gnome-extensions <verb> <uuid>` off the UI thread.
 pub(crate) fn ext_action(app: &mut App, ctx: &Context, verb: &'static str, uuid: String) {
     spawn(app, &ctx, move || {
@@ -87,161 +80,6 @@ out = [dict(uuid=u, name=d.get('name', u), description=d.get('description', ''),
     for u, d in r.items()]
 print(json.dumps(dict(user_on=not s.get_boolean('disable-user-extensions'), list=out)))
 "#;
-
-/// argv: schema dir ('' = installed system-wide), schema id [, key, true|false]
-pub(crate) const OPTS_PY: &str = r#"
-import json, os, sys
-from gi.repository import Gio
-d, sid = sys.argv[1], sys.argv[2]
-default = Gio.SettingsSchemaSource.get_default()
-src = Gio.SettingsSchemaSource.new_from_directory(d, default, False) if d and os.path.isdir(d) else default
-sch = src.lookup(sid, True)
-s = Gio.Settings.new_full(sch, None, None)
-if len(sys.argv) > 4:
-    s.set_boolean(sys.argv[3], sys.argv[4] == 'true')
-    Gio.Settings.sync()
-print(json.dumps([dict(key=k, label=(sch.get_key(k).get_summary() or k), on=s.get_boolean(k))
-    for k in sorted(sch.list_keys()) if sch.get_key(k).get_value_type().dup_string() == 'b']))
-"#;
-
-/// Fusion Desk features as simple switches (the rest stays in its own settings).
-pub(crate) const FUSION_KEYS: &[(&str, &str)] = &[
-    ("menu-visible", "Start button"),
-    ("activities-visible", "Activities button"),
-    ("taskbar-visible", "Taskbar"),
-    ("windows-extras-in-fusion", "Search and Task View buttons"),
-    ("settings-button", "Settings on the taskbar"),
-    ("apps-visible", "Show Applications button"),
-    ("title-visible", "Window title"),
-    ("workspaces-visible", "Workspace switcher"),
-    ("media-visible", "Media controls"),
-    ("sysmon-visible", "System monitor"),
-    ("clipboard-visible", "Clipboard history icon"),
-    ("clipboard-super-v", "Super+V opens the clipboard"),
-    ("caffeine-visible", "Caffeine (keep awake)"),
-    ("screenshot-visible", "Screenshot button"),
-    ("apphub-visible", "App Hub button"),
-    ("overflow-visible", "Hidden tray icons arrow"),
-    ("desktop-visible", "Show Desktop strip"),
-    ("battery-standalone", "Battery next to the system menu"),
-    ("icons-follow-accent", "Icons in the accent colour"),
-    ("deepin-control-button", "Control centre"),
-    ("deepin-organizer", "Desktop organizer"),
-    ("deepin-floating-taskbar", "Floating taskbar"),
-    ("wallpaper-blur", "Blur the wallpaper behind windows"),
-    ("overview-blur", "Blurred overview"),
-    ("window-blur", "See-through blurred windows"),
-    ("add-to-desktop", "Add to Desktop in app menus"),
-    ("charge-limit", "Battery charge limit"),
-    (
-        "avoid-duplicates",
-        "Hide items other extensions already show",
-    ),
-];
-
-/// A compact on/off line used inside an extension's options list.
-pub(crate) fn option_row(
-    ui: &mut egui::Ui,
-    pal: &crate::theme::Palette,
-    label: &str,
-    on: &mut bool,
-) -> bool {
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 36.0), egui::Sense::click());
-    if resp.hovered() {
-        ui.painter()
-            .rect_filled(rect.shrink2(egui::vec2(4.0, 1.0)), pal.corner(4), pal.hover);
-    }
-    let left = rect.left() + ROW_PAD + 54.0;
-    let sw = egui::Rect::from_center_size(
-        egui::pos2(rect.right() - ROW_PAD - 20.0, rect.center().y),
-        egui::vec2(40.0, 20.0),
-    );
-    let max_w = sw.left() - 16.0 - left;
-    let mut text = label.to_owned();
-    let font = regular(13.0);
-    while text.chars().count() > 8
-        && ui
-            .painter()
-            .layout_no_wrap(text.clone(), font.clone(), pal.text)
-            .size()
-            .x
-            > max_w
-    {
-        text = text
-            .chars()
-            .take(text.chars().count() - 2)
-            .collect::<String>()
-            .trim_end()
-            .to_owned()
-            + "…";
-        text = text.replace("……", "…");
-    }
-    ui.painter().text(
-        egui::pos2(left, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        text,
-        font,
-        pal.text,
-    );
-    let t = ui
-        .ctx()
-        .animate_bool_with_time(resp.id.with("sw"), *on, 0.11);
-    widgets::paint_switch(ui.painter(), sw, t, pal, pal.accent);
-    let clicked = resp
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(label)
-        .clicked();
-    if clicked {
-        *on = !*on;
-    }
-    clicked
-}
-
-pub(crate) fn load_options(
-    app: &mut App,
-    ctx: &Context,
-    e: &Extension,
-    set: Option<(String, bool)>,
-) {
-    let dir = if e.path.is_empty() {
-        String::new()
-    } else {
-        format!("{}/schemas", e.path)
-    };
-    let (uuid, schema) = (e.uuid.clone(), e.schema.clone());
-    spawn(app, ctx, move || {
-        let mut args = vec!["-c".to_owned(), OPTS_PY.to_owned(), dir, schema];
-        if let Some((k, v)) = set {
-            args.push(k);
-            args.push(v.to_string());
-        }
-        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        let mut opts: Vec<Opt> = run("python3", &refs)
-            .ok()
-            .and_then(|out| serde_json::from_str::<Vec<serde_json::Value>>(&out).ok())
-            .unwrap_or_default()
-            .iter()
-            .map(|v| Opt {
-                key: v["key"].as_str().unwrap_or("").to_owned(),
-                label: v["label"].as_str().unwrap_or("").to_owned(),
-                on: v["on"].as_bool().unwrap_or(false),
-            })
-            .collect();
-        if uuid.starts_with("fusion-desk@") {
-            opts = FUSION_KEYS
-                .iter()
-                .filter_map(|(k, label)| {
-                    opts.iter().find(|o| o.key == *k).map(|o| Opt {
-                        label: (*label).to_owned(),
-                        ..o.clone()
-                    })
-                })
-                .collect();
-        }
-        Done::Options(uuid, opts)
-    });
-}
 
 pub(crate) const REMOTE_PY: &str = r#"
 import sys
@@ -416,18 +254,6 @@ pub(crate) fn poll(app: &mut App, ctx: &Context) {
                     let master = list.remove(0);
                     app.desk.user_extensions_on = Some(master.enabled);
                 }
-                // Screenshot hook: open one extension's options straight away.
-                if let Ok(want) = std::env::var("WIN11_SETTINGS_EXT_OPEN") {
-                    if let Some(e) = list
-                        .iter()
-                        .find(|e| e.uuid == want && !e.schema.is_empty())
-                        .cloned()
-                    {
-                        if app.desk.open.insert(e.uuid.clone()) {
-                            load_options(app, ctx, &e, None);
-                        }
-                    }
-                }
                 app.desk.extensions = Some(list);
             }
             Done::Message(Ok(msg)) => {
@@ -438,18 +264,12 @@ pub(crate) fn poll(app: &mut App, ctx: &Context) {
                 refresh_extensions(app, ctx);
             }
             Done::Message(Err(err)) => app.notify_error(err),
-            Done::FusionInstalled(res) => {
-                app.desk.fusion_installing = false;
+            Done::CompanionInstalled(res) => {
+                app.desk.companion_installing = false;
                 match res {
                     Ok(msg) => app.notify(msg),
                     Err(err) => app.notify_error(err),
                 }
-                // Re-read: the Fusion rows appear once its schema is on disk.
-                app.desk.loaded = None;
-                refresh_extensions(app, ctx);
-            }
-            Done::Options(uuid, opts) => {
-                app.desk.options.insert(uuid, opts);
             }
             Done::Found(res) => {
                 app.desk.searching = false;
@@ -663,8 +483,7 @@ pub fn extensions_page(app: &mut App, ui: &mut Ui) {
         return;
     };
     let mut action: Option<(&'static str, String)> = None;
-    let mut toggle_open: Option<Extension> = None;
-    let mut set_opt: Option<(Extension, String, bool)> = None;
+    let mut open_companion_clicked = false;
     for (title, user) in [("Installed by you", true), ("Built in", false)] {
         let rows: Vec<&Extension> = list.iter().filter(|e| e.user == user).collect();
         if rows.is_empty() {
@@ -730,76 +549,47 @@ pub fn extensions_page(app: &mut App, ui: &mut Ui) {
                         action = Some(("uninstall", e.uuid.clone()));
                     }
                 });
-                if !e.schema.is_empty() && e.uuid.starts_with("fusion-desk@") {
-                    let open = app.desk.open.contains(&e.uuid);
+                if e.uuid.starts_with("fusion-desk@") {
                     ui.horizontal(|ui| {
                         ui.add_space(ROW_PAD + 42.0);
-                        let label = ui.add(
-                            egui::Label::new(
-                                RichText::new(if open {
-                                    "▾ Hide options"
-                                } else {
-                                    "▸ Options"
-                                })
-                                .font(regular(12.5))
-                                .color(pal.accent),
-                            )
-                            .sense(egui::Sense::click()),
-                        );
-                        if label
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .clicked()
+                        if app.desk.companion_installing {
+                            ui.spinner();
+                            ui.label(
+                                RichText::new("Installing Fusion Desk Companion…")
+                                    .font(regular(12.5))
+                                    .color(pal.text_muted),
+                            );
+                        } else if widgets::button(
+                            ui,
+                            &pal,
+                            pal.accent,
+                            "Open Fusion Desk Companion",
+                            Some(Icon::Sparkle),
+                        )
+                        .clicked()
                         {
-                            toggle_open = Some((*e).clone());
+                            open_companion_clicked = true;
                         }
                     });
-                    ui.add_space(6.0);
-                    if open {
-                        match app.desk.options.get(&e.uuid) {
-                            None => {
-                                ui.horizontal(|ui| {
-                                    ui.add_space(ROW_PAD + 42.0);
-                                    ui.spinner();
-                                });
-                            }
-                            Some(opts) if opts.is_empty() => {
-                                ui.horizontal(|ui| {
-                                    ui.add_space(ROW_PAD + 42.0);
-                                    ui.label(
-                                        RichText::new("No on/off options")
-                                            .font(regular(12.5))
-                                            .color(pal.text_faint),
-                                    );
-                                });
-                            }
-                            Some(opts) => {
-                                for o in opts {
-                                    let mut on = o.on;
-                                    if option_row(ui, &pal, &o.label, &mut on) {
-                                        set_opt = Some(((*e).clone(), o.key.clone(), on));
-                                    }
-                                }
-                                ui.add_space(6.0);
-                            }
-                        }
-                    }
+                    ui.add_space(10.0);
                 }
             }
         });
     }
-    if let Some(e) = toggle_open {
-        if !app.desk.open.remove(&e.uuid) {
-            app.desk.open.insert(e.uuid.clone());
-            load_options(app, &ctx, &e, None);
-        }
-    }
-    if let Some((e, key, on)) = set_opt {
-        if let Some(list) = app.desk.options.get_mut(&e.uuid) {
-            if let Some(o) = list.iter_mut().find(|o| o.key == key) {
-                o.on = on;
+    if open_companion_clicked {
+        if companion_installed() {
+            if let Err(err) = open_companion() {
+                app.notify_error(err);
             }
+        } else {
+            app.confirm = Some(crate::app::ConfirmDialog {
+                title: "Fusion Desk Companion not installed".to_owned(),
+                body: "Fusion Desk Companion is not installed on this system. Would you like to install Fusion Desk Companion now? You will be asked for your password.".to_owned(),
+                confirm_label: "Yes, install".to_owned(),
+                kind: crate::app::ConfirmKind::InstallFusionCompanion,
+                busy: false,
+            });
         }
-        load_options(app, &ctx, &e, Some((key, on)));
     }
     if let Some((verb, uuid)) = action {
         if verb == "uninstall" {

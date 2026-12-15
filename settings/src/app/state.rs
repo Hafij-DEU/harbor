@@ -78,6 +78,7 @@ pub enum ConfirmKind {
     InstallCompat { package: String, name: String },
     InstallFavorite { key: String },
     RemoveExtension { uuid: String },
+    InstallFusionCompanion,
 }
 
 pub struct ConfirmDialog {

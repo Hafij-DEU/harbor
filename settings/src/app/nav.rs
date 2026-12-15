@@ -247,7 +247,6 @@ pub enum Cat10 {
     Network,
     Personalisation,
     Desktop,
-    Fusion,
     Apps,
     Accounts,
     Time,
@@ -258,13 +257,12 @@ pub enum Cat10 {
 }
 
 impl Cat10 {
-    pub const ALL: [Cat10; 13] = [
+    pub const ALL: [Cat10; 12] = [
         Cat10::System,
         Cat10::Devices,
         Cat10::Network,
         Cat10::Personalisation,
         Cat10::Desktop,
-        Cat10::Fusion,
         Cat10::Apps,
         Cat10::Accounts,
         Cat10::Time,
@@ -281,7 +279,6 @@ impl Cat10 {
             Cat10::Network => "Network & Internet",
             Cat10::Personalisation => "Personalisation",
             Cat10::Desktop => "Desktop & Windows",
-            Cat10::Fusion => "Fusion Desk",
             Cat10::Apps => "Apps",
             Cat10::Accounts => "Accounts",
             Cat10::Time => "Time & Language",
@@ -299,7 +296,6 @@ impl Cat10 {
             Cat10::Network => "Wi-Fi, wired, proxy",
             Cat10::Personalisation => "Background, colours, extensions",
             Cat10::Desktop => "Multitasking, dock, windows, themes",
-            Cat10::Fusion => "Panel, taskbar, start menu, glass",
             Cat10::Apps => "Install, defaults, compatibility",
             Cat10::Accounts => "Your info, sign-in options",
             Cat10::Time => "Date, time, language, region",
@@ -317,7 +313,6 @@ impl Cat10 {
             Cat10::Network => Icon::Globe,
             Cat10::Personalisation => Icon::Personalise,
             Cat10::Desktop => Icon::Display,
-            Cat10::Fusion => Icon::Sparkle,
             Cat10::Apps => Icon::Apps,
             Cat10::Accounts => Icon::Accounts,
             Cat10::Time => Icon::Clock,
@@ -439,48 +434,6 @@ impl Cat10 {
                     View::Detail(Page::Desktop, Detail::Desk(7)),
                 ),
             ],
-            Cat10::Fusion => &[
-                (
-                    "Overview",
-                    Icon::Sparkle,
-                    View::Detail(Page::Desktop, Detail::Desk(8)),
-                ),
-                (
-                    "Panel",
-                    Icon::Display,
-                    View::Detail(Page::Desktop, Detail::Desk(9)),
-                ),
-                (
-                    "Panel items",
-                    Icon::Apps,
-                    View::Detail(Page::Desktop, Detail::Desk(10)),
-                ),
-                (
-                    "Taskbar",
-                    Icon::Apps,
-                    View::Detail(Page::Desktop, Detail::Desk(11)),
-                ),
-                (
-                    "Start menu",
-                    Icon::Home,
-                    View::Detail(Page::Desktop, Detail::Desk(12)),
-                ),
-                (
-                    "Widgets",
-                    Icon::Log,
-                    View::Detail(Page::Desktop, Detail::Desk(13)),
-                ),
-                (
-                    "Glass & effects",
-                    Icon::Personalise,
-                    View::Detail(Page::Desktop, Detail::Desk(14)),
-                ),
-                (
-                    "Desktop",
-                    Icon::Storage,
-                    View::Detail(Page::Desktop, Detail::Desk(15)),
-                ),
-            ],
             Cat10::Apps => &[
                 ("Apps & features", Icon::Apps, View::Page(Page::Apps)),
                 (
@@ -591,7 +544,6 @@ impl Cat10 {
             View::Detail(_, Detail::TweakGroup(_)) => Cat10::Advanced,
             View::Detail(_, Detail::Security(2 | 3)) => Cat10::Privacy,
             View::Detail(_, Detail::Security(_)) => Cat10::Update,
-            View::Detail(_, Detail::Desk(i)) if i >= 8 => Cat10::Fusion,
             View::Detail(_, Detail::Desk(_)) => Cat10::Desktop,
             View::Detail(_, _) => Cat10::System,
             View::Page(Page::System) => Cat10::System,

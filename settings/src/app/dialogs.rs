@@ -885,6 +885,10 @@ impl App {
                     self.confirm = None;
                     crate::desktop::uninstall(self, ctx, uuid);
                 }
+                ConfirmKind::InstallFusionCompanion => {
+                    self.confirm = None;
+                    crate::desktop::start_install_companion(self, ctx);
+                }
             }
         }
     }
