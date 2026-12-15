@@ -247,6 +247,7 @@ pub enum Cat10 {
     Network,
     Personalisation,
     Desktop,
+    Extensions,
     Apps,
     Accounts,
     Time,
@@ -257,12 +258,13 @@ pub enum Cat10 {
 }
 
 impl Cat10 {
-    pub const ALL: [Cat10; 12] = [
+    pub const ALL: [Cat10; 13] = [
         Cat10::System,
         Cat10::Devices,
         Cat10::Network,
         Cat10::Personalisation,
         Cat10::Desktop,
+        Cat10::Extensions,
         Cat10::Apps,
         Cat10::Accounts,
         Cat10::Time,
@@ -279,6 +281,7 @@ impl Cat10 {
             Cat10::Network => "Network & Internet",
             Cat10::Personalisation => "Personalisation",
             Cat10::Desktop => "Desktop & Windows",
+            Cat10::Extensions => "Extensions",
             Cat10::Apps => "Apps",
             Cat10::Accounts => "Accounts",
             Cat10::Time => "Time & Language",
@@ -294,8 +297,9 @@ impl Cat10 {
             Cat10::System => "Display, sound, notifications",
             Cat10::Devices => "Bluetooth, mouse, keyboard",
             Cat10::Network => "Wi-Fi, wired, proxy",
-            Cat10::Personalisation => "Background, colours, extensions",
+            Cat10::Personalisation => "Background, colours, glass",
             Cat10::Desktop => "Multitasking, dock, windows, themes",
+            Cat10::Extensions => "GNOME extensions, Fusion Desk Companion",
             Cat10::Apps => "Install, defaults, compatibility",
             Cat10::Accounts => "Your info, sign-in options",
             Cat10::Time => "Date, time, language, region",
@@ -313,6 +317,7 @@ impl Cat10 {
             Cat10::Network => Icon::Globe,
             Cat10::Personalisation => Icon::Personalise,
             Cat10::Desktop => Icon::Display,
+            Cat10::Extensions => Icon::Hub,
             Cat10::Apps => Icon::Apps,
             Cat10::Accounts => Icon::Accounts,
             Cat10::Time => Icon::Clock,
@@ -390,8 +395,8 @@ impl Cat10 {
                     Icon::Personalise,
                     View::Page(Page::Personalisation),
                 ),
-                ("Extensions", Icon::Hub, View::Page(Page::Extensions)),
             ],
+            Cat10::Extensions => &[("Extensions", Icon::Hub, View::Page(Page::Extensions))],
             Cat10::Desktop => &[
                 (
                     "Multitasking",
@@ -549,7 +554,8 @@ impl Cat10 {
             View::Page(Page::System) => Cat10::System,
             View::Page(Page::Bluetooth) => Cat10::Devices,
             View::Page(Page::Network) => Cat10::Network,
-            View::Page(Page::Personalisation | Page::Extensions) => Cat10::Personalisation,
+            View::Page(Page::Personalisation) => Cat10::Personalisation,
+            View::Page(Page::Extensions) => Cat10::Extensions,
             View::Page(Page::Desktop) => Cat10::Desktop,
             View::Page(Page::Apps | Page::Compatibility) => Cat10::Apps,
             View::Page(Page::Accounts) => Cat10::Accounts,

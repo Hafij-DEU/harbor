@@ -17,13 +17,13 @@ pub(crate) fn home_extras(cat: crate::app::Cat10) -> &'static [(&'static str, Ic
     match cat {
         Cat10::Network => &[
             ("Wi-Fi networks", Icon::Wifi, View::Page(Page::Network)),
-            ("Connected network", Icon::Globe, View::Page(Page::Network)),
+            ("Mobile hotspot", Icon::Wifi, View::Page(Page::Network)),
             ("Proxy", Icon::Shield, View::Page(Page::Network)),
         ],
         Cat10::Accounts => &[
+            ("Face Unlock", Icon::Shield, View::Page(Page::Accounts)),
             ("Password", Icon::Shield, View::Page(Page::Accounts)),
             ("Automatic sign-in", Icon::Power, View::Page(Page::Accounts)),
-            ("Lock screen", Icon::Display, View::Page(Page::Privacy)),
         ],
         Cat10::Time => &[
             (
@@ -71,6 +71,11 @@ pub(crate) fn home_extras(cat: crate::app::Cat10) -> &'static [(&'static str, Ic
             View::Page(Page::Personalisation),
         )],
         Cat10::Apps => &[("App Hub", Icon::Hub, View::Page(Page::Apps))],
+        Cat10::Extensions => &[(
+            "Fusion Desk Companion",
+            Icon::Hub,
+            View::Page(Page::Extensions),
+        )],
         _ => &[],
     }
 }
