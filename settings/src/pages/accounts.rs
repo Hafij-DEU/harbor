@@ -131,4 +131,143 @@ pub fn accounts(app: &mut App, ui: &mut Ui) {
             app.open_change_password();
         }
     });
+
+    // Poll background Face Unlock job & refresh status every 3s
+    if let Some(rx) = &app.face_rx {
+        if let Ok(result) = rx.try_recv() {
+            app.face_busy = false;
+            app.face_rx = None;
+            app.face = crate::system::face_status(&app.info.user);
+            match result {
+                Ok(msg) => app.notify(msg),
+                Err(err) => app.notify_error(err),
+            }
+        }
+    }
+    if !app.face_busy && app.face_last_poll.elapsed() > std::time::Duration::from_secs(3) {
+        app.face_last_poll = std::time::Instant::now();
+        app.face = crate::system::face_status(&app.info.user);
+    }
+
+    let spawn_face = |app: &mut App, args: Vec<String>, ctx: egui::Context| {
+        if app.face_busy {
+            return;
+        }
+        app.face_busy = true;
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.face_rx = Some(rx);
+        std::thread::spawn(move || {
+            let res = crate::system::face_pkexec(&args);
+            let _ = tx.send(res);
+            ctx.request_repaint();
+        });
+    };
+
+    spacer(ui, 16.0);
+    widgets::section_label(ui, &pal, "Face Unlock (PAM)");
+    widgets::card(ui, &pal, |ui| {
+        let status_sub = if app.face_busy {
+            "Working… look at your webcam if enrolling or testing".to_owned()
+        } else if !app.face.camera {
+            "No webcam detected on /dev/video0..3".to_owned()
+        } else if app.face.enrolled {
+            format!(
+                "Enrolled ({} samples) · Password fallback always active",
+                app.face.samples
+            )
+        } else {
+            "Not enrolled · Click Enroll Face to capture your face (installs OpenCV automatically once)".to_owned()
+        };
+
+        widgets::row(
+            ui,
+            &pal,
+            pal.accent,
+            Icon::Shield,
+            "Face recognition",
+            &status_sub,
+            Right::None,
+        );
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.add_space(ROW_PAD);
+            if widgets::button(
+                ui,
+                &pal,
+                pal.accent,
+                if app.face.enrolled { "Re-enroll face" } else { "Enroll face" },
+                None,
+            )
+            .clicked()
+            {
+                let u = app.info.user.clone();
+                spawn_face(app, vec!["enroll".to_owned(), u], ui.ctx().clone());
+            }
+            if app.face.enrolled {
+                if widgets::ghost_button(ui, &pal, "Test face", None).clicked() {
+                    let u = app.info.user.clone();
+                    spawn_face(app, vec!["test".to_owned(), u], ui.ctx().clone());
+                }
+                if widgets::ghost_button(ui, &pal, "Remove face", None).clicked() {
+                    let u = app.info.user.clone();
+                    spawn_face(app, vec!["remove".to_owned(), u], ui.ctx().clone());
+                }
+            }
+        });
+        ui.add_space(10.0);
+
+        widgets::divider(ui, &pal);
+        let mut login_on = app.face.pam_login;
+        let login_out = widgets::row(
+            ui,
+            &pal,
+            pal.accent,
+            Icon::Accounts,
+            "Unlock login & lock screen",
+            "Use your face at Ubuntu login and lock screen (password always works as fallback)",
+            Right::Switch(&mut login_on),
+        );
+        if login_out.toggled {
+            if login_on && !app.face.enrolled {
+                app.notify_error("Enroll your face first before enabling Face Unlock.");
+            } else {
+                spawn_face(
+                    app,
+                    vec![
+                        "pam".to_owned(),
+                        "login".to_owned(),
+                        if login_on { "on" } else { "off" }.to_owned(),
+                    ],
+                    ui.ctx().clone(),
+                );
+            }
+        }
+
+        widgets::divider(ui, &pal);
+        let mut sudo_on = app.face.pam_sudo;
+        let sudo_out = widgets::row(
+            ui,
+            &pal,
+            pal.accent,
+            Icon::Shield,
+            "Unlock sudo commands",
+            "Authenticate terminal sudo prompts with your face (disabled over SSH)",
+            Right::Switch(&mut sudo_on),
+        );
+        if sudo_out.toggled {
+            if sudo_on && !app.face.enrolled {
+                app.notify_error("Enroll your face first before enabling sudo Face Unlock.");
+            } else {
+                spawn_face(
+                    app,
+                    vec![
+                        "pam".to_owned(),
+                        "sudo".to_owned(),
+                        if sudo_on { "on" } else { "off" }.to_owned(),
+                    ],
+                    ui.ctx().clone(),
+                );
+            }
+        }
+    });
 }
