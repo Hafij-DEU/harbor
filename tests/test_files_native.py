@@ -46,3 +46,47 @@ def test_native_search_walk_words_globs_and_hidden(tmp_path):
     ev = threading.Event()
     ev.set()
     assert list(fc.search_walk(str(tmp_path), "report", cancel=ev)) == []
+
+
+def test_native_copy_file_progress_and_cancel(tmp_path):
+    src = tmp_path / "src.bin"
+    dst = tmp_path / "dst.bin"
+    payload = b"harbor-rust-io" * 50_000
+    src.write_bytes(payload)
+
+    prog = []
+    rc = fn.copy_file(str(src), str(dst), overwrite=False, on_progress=prog.append)
+    assert rc == 0
+    assert dst.read_bytes() == payload
+    assert prog and prog[-1] == len(payload)
+
+    # Cancelled copy removes partial destination file
+    dst2 = tmp_path / "dst2.bin"
+    rc2 = fn.copy_file(str(src), str(dst2), overwrite=True, is_cancelled=lambda: True)
+    assert rc2 == 1
+    assert not dst2.exists()
+
+
+def test_native_space_scan_orders_biggest_first(tmp_path):
+    big = tmp_path / "big_dir"
+    small = tmp_path / "small_dir"
+    big.mkdir()
+    small.mkdir()
+    (big / "huge.bin").write_bytes(b"x" * 2000)
+    (small / "tiny.bin").write_bytes(b"y" * 100)
+    (tmp_path / "mid.bin").write_bytes(b"z" * 500)
+
+    from harbor import files_space
+    rows = files_space.scan(str(tmp_path))
+    assert [(r[0], r[2], r[3], r[4]) for r in rows] == [
+        ("big_dir", True, 2000, True),
+        ("mid.bin", False, 500, True),
+        ("small_dir", True, 100, True),
+    ]
+
+
+def test_whats_new_shows_last_4_updates():
+    from harbor import files_whats_new as wn
+    recent = wn.recent_releases()
+    assert len(recent) == 4
+    assert recent[0][0] == wn.VERSION == "0.6.0"

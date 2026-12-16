@@ -6,9 +6,18 @@ import threading
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from . import files_core as fc
-from .files_transfer import TransferWindow
 from .files_view import set_clip_marks
-from .files_meshdrop import DriveConflict, mounted_drive_destination, queue_mounted_paste
+
+
+def _meshdrop():
+    from . import files_meshdrop as _md
+    return _md
+
+
+def _mounted_drive(path):
+    if not path or "/gvfs/" not in path:
+        return None
+    return _meshdrop().mounted_drive_destination(path)
 
 COPIED_MIME = "x-special/gnome-copied-files"
 URI_MIME = "text/uri-list"
@@ -62,6 +71,7 @@ class Operations:
         if not tjobs:
             return
         if self._transfer_win is None:
+            from .files_transfer import TransferWindow
             self._transfer_win = TransferWindow(self.win)
         self._transfer_win.sync_jobs(tjobs)
         self._transfer_win.present()
@@ -151,7 +161,7 @@ class Operations:
         paths = [p for p in paths if p]
         if not paths or not dest_dir:
             return None
-        destination = mounted_drive_destination(dest_dir)
+        destination = _mounted_drive(dest_dir)
         if destination is not None:
             self._transfer_to_drive(destination, paths, move)
             return None
@@ -334,7 +344,7 @@ class Operations:
             self.win.notify_toast("The copied items no longer exist")
             return
 
-        destination = mounted_drive_destination(dest_dir)
+        destination = _mounted_drive(dest_dir)
         if destination is not None:
             self._transfer_to_drive(destination, paths, cut, from_clipboard=True)
             return
@@ -357,7 +367,7 @@ class Operations:
         self.win.notify_toast("Preparing Google Drive transfer in MeshDrop…")
 
         def queued(result):
-            if isinstance(result, DriveConflict):
+            if isinstance(result, _meshdrop().DriveConflict):
                 dialog = Adw.AlertDialog(
                     heading=f'“{result.item_name}” already exists',
                     body=("Merge combines the folders and gives different files with the same name numbered names. "
@@ -388,7 +398,7 @@ class Operations:
 
         port, folders = destination
         def submit(choice=None):
-            fc.run_in_thread(lambda: queue_mounted_paste(port, folders, paths, cut, choice), queued)
+            fc.run_in_thread(lambda: _meshdrop().queue_mounted_paste(port, folders, paths, cut, choice), queued)
 
         submit()
 

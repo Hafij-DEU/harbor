@@ -834,12 +834,39 @@ def _isdir(path):
 
 def _copy_file(job, src, dst, overwrite):
     job.wait_if_paused()
-    flags = Gio.FileCopyFlags.NOFOLLOW_SYMLINKS | Gio.FileCopyFlags.ALL_METADATA
-    if overwrite:
-        flags |= Gio.FileCopyFlags.OVERWRITE
     base = job.done
     name = os.path.basename(src)
     job.progress(name)
+
+    # Fast path: native Rust 2 MiB buffered I/O for regular non-symlink files
+    if _native.available() and not os.path.islink(src):
+        def on_prog(cur):
+            job.done = base + cur
+            job.progress(name)
+
+        rc = _native.copy_file(
+            src,
+            dst,
+            overwrite=overwrite,
+            is_cancelled=lambda: job.cancelled,
+            is_paused=lambda: job.paused,
+            on_progress=on_prog,
+        )
+        if rc == 1:
+            raise Cancelled()
+        if rc == 0:
+            try:
+                st = os.lstat(src)
+                os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
+                job.done = base + st.st_size
+            except OSError:
+                pass
+            job.items_done += 1
+            return
+
+    flags = Gio.FileCopyFlags.NOFOLLOW_SYMLINKS | Gio.FileCopyFlags.ALL_METADATA
+    if overwrite:
+        flags |= Gio.FileCopyFlags.OVERWRITE
 
     def prog(cur, _tot, *_):
         job.wait_if_paused()

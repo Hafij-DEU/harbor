@@ -19,11 +19,26 @@ from . import files_tint  # noqa: E402
 from . import files_view  # noqa: E402
 from . import files_menus as fm  # noqa: E402
 from . import files_sidebar as fsb  # noqa: E402
-from . import files_stream as fstream  # noqa: E402
 from .common import HarborWindow, apply_theme  # noqa: E402
+
+
+def _fstream():
+    from . import files_stream as _fs
+    return _fs
 from .files_ops import Operations  # noqa: E402
-from .files_meshdrop import drive_action, mounted_drive_destination  # noqa: E402
 from .files_tab import AddressBar, Tab  # noqa: E402
+
+
+def mounted_drive_destination(path):
+    if not path or "/gvfs/" not in path:
+        return None
+    from .files_meshdrop import mounted_drive_destination as _mdd
+    return _mdd(path)
+
+
+def drive_action(*args, **kwargs):
+    from .files_meshdrop import drive_action as _da
+    return _da(*args, **kwargs)
 
 APP_ID = "io.github.hafij_deu.Harbor.Files"
 APP_NAME = "Harbor Files"
@@ -1014,7 +1029,7 @@ class FilesWindow(HarborWindow):
             # in the file type's app.
             if app is None and content_type:
                 app = Gio.AppInfo.get_default_for_type(content_type, False)
-            if fstream.is_media(content_type) and fsb.phone_share_addr(gfile.get_uri()):
+            if _fstream().is_media(content_type) and fsb.phone_share_addr(gfile.get_uri()):
                 return self._open_phone_media(gfile, content_type, app)
             return self._open_remote_copy(gfile, app)
         return self.launch(gfile.get_uri(), app)
@@ -1028,7 +1043,7 @@ class FilesWindow(HarborWindow):
                 size = f.query_info_finish(res).get_size()
             except GLib.Error:
                 size = 0
-            if not fstream.wants_choice(content_type, size):
+            if not _fstream().wants_choice(content_type, size):
                 self._open_remote_copy(gfile, app, temp=True)
                 return
             choice = self.settings.get("remote_media")
@@ -1081,34 +1096,34 @@ class FilesWindow(HarborWindow):
             return
         uri = gfile.get_uri()
         host, port = fsb.phone_share_addr(uri)
-        path = fstream.ftp_path(uri)
+        path = _fstream().ftp_path(uri)
         if path is None:
             self._open_remote_copy(gfile, app, temp=True)
             return
         user = "harbor"
 
         def play(pin):
-            url = fstream.relay().add(host, port, user, pin, path, size, name, content_type)
+            url = _fstream().relay().add(host, port, user, pin, path, size, name, content_type)
             self.notify_toast("Streaming %s from the phone" % name, timeout=3)
             self.launch(url, app, recent=False)
 
         def verify(pin, again):
             def work():
-                err = fstream.check_login(host, port, user, pin)
+                err = _fstream().check_login(host, port, user, pin)
                 GLib.idle_add(after, err)
 
             def after(err):
                 if err is None:
-                    fstream.remember_pin(host, port, pin)
+                    _fstream().remember_pin(host, port, pin)
                     play(pin)
                 elif again:
-                    fstream.forget_pin(host, port)
+                    _fstream().forget_pin(host, port)
                     self._ask_pin(name, err, lambda p: verify(p, False))
                 else:
                     self.notify_toast("Can't stream from the phone: %s" % err, timeout=6)
                 return False
             threading.Thread(target=work, daemon=True).start()
-        pin = fstream.pin_for(host, port)
+        pin = _fstream().pin_for(host, port)
         if pin:
             verify(pin, True)
         else:
@@ -1144,7 +1159,7 @@ class FilesWindow(HarborWindow):
         import hashlib
         name = gfile.get_basename() or "file"
         key = hashlib.sha1(gfile.get_uri().encode()).hexdigest()[:16]
-        base = fstream.play_dir() if temp else os.path.join(GLib.get_user_cache_dir(), "harbor", "remote")
+        base = _fstream().play_dir() if temp else os.path.join(GLib.get_user_cache_dir(), "harbor", "remote")
         folder = os.path.join(base, key)
         os.makedirs(folder, exist_ok=True)
         dest = Gio.File.new_for_path(os.path.join(folder, name))
@@ -1156,7 +1171,7 @@ class FilesWindow(HarborWindow):
             except GLib.Error as e:
                 self.notify_toast("Can't open %s: %s" % (name, e.message), timeout=5)
                 if temp:
-                    fstream.remove_copy(dest.get_path())
+                    _fstream().remove_copy(dest.get_path())
                 return
             self.launch(dest.get_uri(), app)
             if temp and not common.DRY_RUN:
@@ -1181,7 +1196,7 @@ class FilesWindow(HarborWindow):
             state["busy"] = True
 
             def work():
-                is_open = fstream.open_by_anyone(path)
+                is_open = _fstream().open_by_anyone(path)
                 GLib.idle_add(after, is_open)
             threading.Thread(target=work, daemon=True).start()
             return True
@@ -1192,7 +1207,7 @@ class FilesWindow(HarborWindow):
             if is_open:
                 state["seen"] = True
             elif state["seen"] or elapsed > 60:
-                fstream.remove_copy(path)
+                _fstream().remove_copy(path)
                 GLib.source_remove(state["src"])
             return False
         state["src"] = GLib.timeout_add_seconds(3, check)
@@ -2738,7 +2753,7 @@ class App(Adw.Application):
         # main loop so the first right-click ("Open with") does not stall
         threading.Thread(target=Gio.AppInfo.get_all, daemon=True, name="hb-apps").start()
         if not common.DRY_RUN:      # played phone videos left from last time
-            threading.Thread(target=fstream.clean_play_dir, daemon=True, name="hb-play-clean").start()
+            threading.Thread(target=lambda: _fstream().clean_play_dir(), daemon=True, name="hb-play-clean").start()
         self.apply_look(initial=True)
         apply_theme(CSS)
         here = os.path.dirname(os.path.realpath(__file__))

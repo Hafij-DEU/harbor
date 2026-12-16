@@ -8,12 +8,17 @@ import threading
 from gi.repository import Adw, GLib, Gtk, Pango
 
 from . import files_core as fc
+from . import files_native as _native
 from .common import human_size
 
 
 def scan(folder, cancelled=lambda: False, budget=20.0):
     """[(name, path, is_dir, size, complete)] for folder's children, biggest
     first. Shares one time budget across the whole folder."""
+    if _native.available():
+        rows = _native.space_scan(folder, cancelled=cancelled, budget=budget)
+        if rows is not None:
+            return rows
     import time
     out = []
     end = time.monotonic() + budget

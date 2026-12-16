@@ -9,7 +9,19 @@ import ctypes
 import os
 
 _CANCEL_CB = ctypes.CFUNCTYPE(ctypes.c_int)
+_PROGRESS_CB = ctypes.CFUNCTYPE(None, ctypes.c_uint64)
 _EMIT_CB = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p)
+_SPACE_EMIT_CB = ctypes.CFUNCTYPE(
+    None,
+    ctypes.c_void_p,
+    ctypes.c_size_t,
+    ctypes.c_void_p,
+    ctypes.c_size_t,
+    ctypes.c_int,
+    ctypes.c_uint64,
+    ctypes.c_int,
+    ctypes.c_void_p,
+)
 
 
 def _load_lib():
@@ -58,6 +70,28 @@ def _load_lib():
                 ctypes.c_void_p,
             ]
             lib.hb_search_walk.restype = ctypes.c_int
+
+            lib.hb_copy_file.argtypes = [
+                ctypes.c_char_p,
+                ctypes.c_size_t,
+                ctypes.c_char_p,
+                ctypes.c_size_t,
+                ctypes.c_int,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+            ]
+            lib.hb_copy_file.restype = ctypes.c_int
+
+            lib.hb_space_scan.argtypes = [
+                ctypes.c_char_p,
+                ctypes.c_size_t,
+                ctypes.c_uint64,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+            ]
+            lib.hb_space_scan.restype = ctypes.c_int
             return lib
         except OSError:
             continue
@@ -145,3 +179,61 @@ def search_walk(root, query, cancel=None, show_hidden=False, limit=5000):
         None,
     )
     return results
+
+
+def copy_file(src, dst, overwrite=False, is_cancelled=None, is_paused=None, on_progress=None):
+    """Native Rust 2 MiB buffered file copy.
+
+    Returns:
+        0 on success, 1 if cancelled, None if unavailable or unsupported (caller falls back).
+    """
+    if _LIB is None:
+        return None
+    sb = os.fsencode(src)
+    db = os.fsencode(dst)
+    c_cb = _CANCEL_CB(lambda: 1 if is_cancelled() else 0) if is_cancelled else None
+    p_cb = _CANCEL_CB(lambda: 1 if is_paused() else 0) if is_paused else None
+    prog_cb = _PROGRESS_CB(lambda n: on_progress(int(n))) if on_progress else None
+    rc = _LIB.hb_copy_file(
+        sb,
+        len(sb),
+        db,
+        len(db),
+        1 if overwrite else 0,
+        ctypes.cast(c_cb, ctypes.c_void_p) if c_cb else None,
+        ctypes.cast(p_cb, ctypes.c_void_p) if p_cb else None,
+        ctypes.cast(prog_cb, ctypes.c_void_p) if prog_cb else None,
+    )
+    if rc == 0:
+        return 0
+    if rc == 1:
+        return 1
+    return None
+
+
+def space_scan(folder, cancelled=None, budget=20.0):
+    """Multi-threaded native Rust child space scan for files_space.scan."""
+    if _LIB is None:
+        return None
+    fb = os.fsencode(folder)
+    rows = []
+
+    def on_row(n_ptr, n_len, p_ptr, p_len, is_dir, size, complete, _ud):
+        name = os.fsdecode(ctypes.string_at(n_ptr, n_len))
+        path = os.fsdecode(ctypes.string_at(p_ptr, p_len))
+        rows.append((name, path, bool(is_dir), int(size), bool(complete)))
+
+    emit = _SPACE_EMIT_CB(on_row)
+    cb = _CANCEL_CB(lambda: 1 if cancelled() else 0) if cancelled else None
+    budget_ms = int(max(0.0, float(budget or 0.0)) * 1000.0)
+    rc = _LIB.hb_space_scan(
+        fb,
+        len(fb),
+        budget_ms,
+        ctypes.cast(cb, ctypes.c_void_p) if cb else None,
+        ctypes.cast(emit, ctypes.c_void_p),
+        None,
+    )
+    if rc != 0:
+        return None
+    return rows
