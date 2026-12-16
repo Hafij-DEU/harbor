@@ -13,6 +13,13 @@ MAX_UPDATES = 4
 RELEASES = (
     (
         VERSION,
+        "Faster Google Drive & Network Browsing",
+        (
+            "Switched remote folders (Google Drive, WebDAV, FTP, SMB, SFTP) to lean fast-content-type queries, skipping slow network content sniffing and metadata lookups.",
+        ),
+    ),
+    (
+        "0.6.2",
         "Network & Google Drive Sidebar Fix",
         (
             "Google Drive, MeshDrop, and network mounts now stay under Network in the sidebar instead of jumping to This PC after mounting.",
@@ -35,13 +42,6 @@ RELEASES = (
             "Zero-copy Linux copy_file_range transfers with instant pause, resume, and cancel.",
             "Faster app startup via lazy-loaded streaming and transfer modules.",
             "Redesigned modern What’s New experience showing the latest 4 updates.",
-        ),
-    ),
-    (
-        "0.5.69",
-        "Rust Core Engine",
-        (
-            "Native Rust core library accelerating recursive search, folder sizes, and pre-transfer tree scans.",
         ),
     ),
 )

@@ -31,6 +31,20 @@ ATTRS = ",".join((
     "access::can-rename", "access::can-trash", "access::can-delete", "access::can-write",
 ) + files_icons.METADATA_ATTRS)
 
+REMOTE_ATTRS = ",".join((
+    "standard::name", "standard::display-name", "standard::type", "standard::size",
+    "standard::icon", "standard::symbolic-icon", "standard::fast-content-type",
+    "standard::is-hidden", "standard::is-backup", "standard::is-symlink",
+    "standard::target-uri", "time::modified",
+))
+
+
+def _attrs_for(gfile):
+    uri = gfile.get_uri() or ""
+    if gfile.is_native() or uri.startswith("trash://"):
+        return ATTRS
+    return REMOTE_ATTRS
+
 # Settings > Preview (set by the window; the view has no settings access)
 OPTIONS = {"image_thumbnails": True, "doc_thumbnails": False, "remote_thumbnails": False,
            "folder_sizes": True}
@@ -649,7 +663,7 @@ class FolderView(Gtk.Box):
         self._update_empty()
         self._cancel = Gio.Cancellable()
         gen = self._gen
-        gfile.enumerate_children_async(ATTRS, Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT,
+        gfile.enumerate_children_async(_attrs_for(gfile), Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT,
                                        self._cancel, self._on_enum, gen)
         try:
             self._monitor = gfile.monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
@@ -777,7 +791,7 @@ class FolderView(Gtk.Box):
             except GLib.Error:
                 return
             self._add_or_update(f, info)
-        gfile.query_info_async(ATTRS, Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, None, done)
+        gfile.query_info_async(_attrs_for(gfile), Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, None, done)
 
     def _add_or_update(self, gfile, info):
         item = FileItem(gfile, info)
@@ -829,7 +843,7 @@ class FolderView(Gtk.Box):
             for path in fc.search_walk(root, query, stop, show_hidden):
                 g = Gio.File.new_for_path(path)
                 try:
-                    info = g.query_info(ATTRS, Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, None)
+                    info = g.query_info(_attrs_for(g), Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, None)
                 except GLib.Error:
                     continue
                 ct = info.get_content_type() or ""
