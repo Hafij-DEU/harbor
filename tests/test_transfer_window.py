@@ -2,7 +2,12 @@ import threading
 import time
 
 from harbor import files_core as fc
-from harbor.files_transfer import format_eta, format_folder_name, job_summary
+from harbor.files_transfer import (
+    format_eta,
+    format_folder_name,
+    job_summary,
+    render_speed_graph_rgba,
+)
 
 
 def test_format_eta_ranges():
@@ -103,3 +108,13 @@ def test_job_speed_and_eta():
     job.pause()
     assert job.sample_speed(now=103.0) == 0.0
     assert job.eta_seconds() is None
+
+
+def test_render_speed_graph_rgba():
+    rgba, scale = render_speed_graph_rgba([10_000_000, 50_000_000, 100_000_000], width=100, height=40)
+    assert len(rgba) == 100 * 40 * 4
+    assert scale > 100_000_000
+    # Empty samples still return valid RGBA buffer
+    empty, scale0 = render_speed_graph_rgba([], width=60, height=20)
+    assert len(empty) == 60 * 20 * 4
+    assert scale0 == 0.0

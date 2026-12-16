@@ -8,7 +8,8 @@ from gi.repository import Adw
 from . import FILES_VERSION as VERSION
 
 RELEASES = (
-    (VERSION, "Dedicated Windows-style transfer progress window for copy and move operations with percentage, live speed (MB/s), estimated time remaining (ETA), items remaining, current file name, and Pause/Resume and Cancel controls."),
+    (VERSION, "Modern Windows 11-style transfer progress window with a live accent speed graph, stat tiles, current file pill, and cleaner layout."),
+    ("0.5.67", "Dedicated transfer progress window for copy and move operations with percentage, speed, ETA, items remaining, and Pause/Resume/Cancel controls."),
     ("0.5.66", "What’s new opens after an update and is available from the Harbor Files menu."),
     ("0.5.63", "Confirm before closing during a transfer. Paste into the mounted Drive to queue MeshDrop uploads, and merge or number same-name folders."),
     ("0.5.62", "Fixed a sidebar settings error that could open Harbor Files to a blank window."),
