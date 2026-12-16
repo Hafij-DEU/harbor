@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build Files (Python) and Task Manager (native Rust) independently.
+# Build Files (Python) and Task Manager (GTK with Rust backend) independently.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -36,8 +36,8 @@ control() {   # app version stage
  locations (FTP, SFTP, SMB, WebDAV) and Share over Wi-Fi with a PIN.
  Delete moves to the trash; permanent delete asks first."
     else
-        depends="libc6 (>= $glibc), libgcc-s1, libgl1, libegl1, libx11-6, libxkbcommon0, libwayland-client0, libglib2.0-bin, systemd, xdg-utils, util-linux, coreutils"
-        recommends="pkexec, libnotify-bin, zenity, zram-tools"
+        depends="$depends, libc6 (>= $glibc), libgcc-s1, libglib2.0-bin, systemd, xdg-utils, util-linux, coreutils"
+        recommends="pkexec, network-manager, zram-tools"
         desc="Windows 11-style Task Manager for GNOME
  Harbor Task Manager: processes grouped by app with End task and
  Efficiency mode, live CPU / memory / swap / disk / network / GPU graphs,
@@ -73,18 +73,18 @@ build() {
         arch=$(dpkg --print-architecture)
         cargo build --locked --release --manifest-path taskmgr/Cargo.toml --bins
         native="${CARGO_TARGET_DIR:-taskmgr/target}/release"
-        glibc=$(objdump -T "$native/harbor-taskmgr" "$native/harbor-swap" "$native/harbor-process" | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -1 | cut -d_ -f2)
-        install -Dm755 "$native/harbor-taskmgr" "$stage/usr/bin/harbor-taskmgr"
-    else
-        lib="$stage/usr/lib/harbor-$a/harbor"
-        for f in src/harbor/common.py src/harbor/planner_glass.py src/harbor/"$a".py src/harbor/"$a"_*.py; do
-            [ -f "$f" ] && install -Dm644 "$f" "$lib/$(basename "$f")"
-        done
-        # this package's version becomes VERSION (About dialogs)
-        sed "s/^VERSION = .*/VERSION = \"$v\"/" src/harbor/__init__.py > "$lib/__init__.py"
-        chmod 644 "$lib/__init__.py"
-        install -Dm755 "bin/harbor-$a" "$stage/usr/bin/harbor-$a"
+        glibc=$(objdump -T "$native/harbor-sampler" "$native/harbor-swap" "$native/harbor-process" | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -1 | cut -d_ -f2)
+        install -Dm755 "$native/harbor-sampler" "$stage/usr/lib/harbor-taskmgr/harbor-sampler"
+        install -Dm644 taskmgr/releases.json "$stage/usr/lib/harbor-taskmgr/harbor/releases.json"
     fi
+    lib="$stage/usr/lib/harbor-$a/harbor"
+    for f in src/harbor/common.py src/harbor/planner_glass.py src/harbor/"$a".py src/harbor/"$a"_*.py; do
+        [ -f "$f" ] && install -Dm644 "$f" "$lib/$(basename "$f")"
+    done
+    # this package's version becomes VERSION (About dialogs)
+    sed "s/^VERSION = .*/VERSION = \"$v\"/" src/harbor/__init__.py > "$lib/__init__.py"
+    chmod 644 "$lib/__init__.py"
+    install -Dm755 "bin/harbor-$a" "$stage/usr/bin/harbor-$a"
     n=io.github.hafij_deu.Harbor.${ID[$a]}
     install -Dm644 "data/$n.desktop" "$stage/usr/share/applications/$n.desktop"
     install -Dm644 "data/icons/$n.svg" "$stage/usr/share/icons/hicolor/scalable/apps/$n.svg"
