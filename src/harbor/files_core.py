@@ -16,6 +16,8 @@ import urllib.parse
 
 from gi.repository import Gio, GLib
 
+from . import files_native as _native
+
 # ------------------------------------------------------------------ names
 
 DOUBLE_EXTS = (".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tar.lz", ".tar.lzma")
@@ -548,6 +550,11 @@ def search_walk(root, query, cancel=None, show_hidden=False, limit=5000):
     cancel: threading.Event (or anything with is_set()). Unreadable
     folders are skipped silently.
     """
+    if _native.available():
+        res = _native.search_walk(root, query, cancel=cancel, show_hidden=show_hidden, limit=limit)
+        if res is not None:
+            yield from res
+            return
     match = make_matcher(query)
     stack = [root]
     found = 0
@@ -782,6 +789,10 @@ class Job:
 
 def tree_size(path, cancel=None):
     """(bytes, files, folders) below path, no symlink following."""
+    if _native.available():
+        res = _native.tree_size(path, cancel=cancel)
+        if res is not None:
+            return res
     size = files = folders = 0
     try:
         st = os.lstat(path)
@@ -1046,6 +1057,10 @@ def dir_size(path, cancelled=None, budget=5.0, max_entries=300000):
     """(bytes, complete) of everything under path, staying on its drive and
     never following symlinks. Stops early (complete=False) after budget
     seconds or max_entries entries; (None, False) when cancelled."""
+    if _native.available():
+        res = _native.dir_size(path, cancelled=cancelled, budget=budget, max_entries=max_entries)
+        if res is not None:
+            return res
     import time
     start = time.monotonic()
     try:

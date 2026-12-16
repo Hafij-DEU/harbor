@@ -8,7 +8,8 @@ from gi.repository import Adw
 from . import FILES_VERSION as VERSION
 
 RELEASES = (
-    (VERSION, "Modern Windows 11-style transfer progress window with a live accent speed graph, stat tiles, current file pill, and cleaner layout."),
+    (VERSION, "Native Rust core engine (libharbor_files_core) accelerating recursive search, folder size calculations, and pre-transfer tree scanning with automatic fallback."),
+    ("0.5.68", "Modern Windows 11-style transfer progress window with a live accent speed graph, stat tiles, current file pill, and cleaner layout."),
     ("0.5.67", "Dedicated transfer progress window for copy and move operations with percentage, speed, ETA, items remaining, and Pause/Resume/Cancel controls."),
     ("0.5.66", "What’s new opens after an update and is available from the Harbor Files menu."),
     ("0.5.63", "Confirm before closing during a transfer. Paste into the mounted Drive to queue MeshDrop uploads, and merge or number same-name folders."),

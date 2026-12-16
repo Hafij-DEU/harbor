@@ -1,0 +1,14 @@
+[package]
+name = "harbor-files-core"
+version = "0.1.0"
+edition = "2021"
+description = "Native Rust filesystem hot-path engine for Harbor Files"
+
+[lib]
+name = "harbor_files_core"
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = "symbols"

@@ -101,7 +101,13 @@ build() {
         (cd data/icons && find hicolor -name 'harbor-*.svg') | while read -r f; do
             install -Dm644 "data/icons/$f" "$stage/usr/share/harbor/icons/$f"
         done
-        # accent-tinted app icon template (files_appicon)
+        # accent-tinted app icon template (files_appicon) + native Rust core (.so)
+        if [ -f files-core-rs/Cargo.toml ] && command -v cargo >/dev/null 2>&1; then
+            CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/hb-core-target}" \
+                cargo build --release --manifest-path files-core-rs/Cargo.toml >/dev/null
+            cp "${CARGO_TARGET_DIR:-$HOME/.cache/hb-core-target}/release/libharbor_files_core.so" \
+                src/harbor/data/libharbor_files_core.so
+        fi
         for f in src/harbor/data/*; do install -Dm644 "$f" "$lib/data/$(basename "$f")"; done
         # blank Office files for New > Document / Spreadsheet / Presentation
         for f in data/templates/*; do
