@@ -89,4 +89,4 @@ def test_whats_new_shows_last_4_updates():
     from harbor import files_whats_new as wn
     recent = wn.recent_releases()
     assert len(recent) == 4
-    assert recent[0][0] == wn.VERSION == "0.6.1"
+    assert recent[0][0] == wn.VERSION == "0.6.2"

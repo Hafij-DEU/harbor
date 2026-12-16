@@ -13,6 +13,14 @@ MAX_UPDATES = 4
 RELEASES = (
     (
         VERSION,
+        "Network & Google Drive Sidebar Fix",
+        (
+            "Google Drive, MeshDrop, and network mounts now stay under Network in the sidebar instead of jumping to This PC after mounting.",
+            "Eliminates the two-click jump when opening Google Drive or remote locations.",
+        ),
+    ),
+    (
+        "0.6.1",
         "Crash Fix & Lock-Free Rust Bridge",
         (
             "Fixed a crash when opening drives caused by libffi ctypes callbacks during concurrent folder size scans.",
@@ -34,13 +42,6 @@ RELEASES = (
         "Rust Core Engine",
         (
             "Native Rust core library accelerating recursive search, folder sizes, and pre-transfer tree scans.",
-        ),
-    ),
-    (
-        "0.5.68",
-        "Modern Transfer Progress Window",
-        (
-            "Windows 11-style transfer window with live accent speed graph, ETA, stat tiles, and current file pill.",
         ),
     ),
 )

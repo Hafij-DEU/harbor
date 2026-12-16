@@ -364,19 +364,32 @@ class Sidebar(Gtk.Box):
         lst.add_separator()
         add("thispc", "This PC", "computer-symbolic", fc.THIS_PC)
         add("root", self.drive_label(None), "drive-harddisk-symbolic", fc.location_for("/"), indent=14)
-        for key, text, icon, obj, loc in self.drives():
+        all_drives = self.drives()
+        remote_schemes = ("dav://", "davs://", "smb://", "sftp://", "ftp://", "nfs://", "afp://")
+        local_drives = []
+        remote_drives = []
+        for entry in all_drives:
+            loc = entry[4]
+            if isinstance(loc, str) and loc.startswith(remote_schemes):
+                remote_drives.append(entry)
+            else:
+                local_drives.append(entry)
+        for key, text, icon, obj, loc in local_drives:
+            self.objects[key] = obj
+            add(key, text, icon, loc or ("volume", obj), indent=14)
+        if self.has_network:
+            add("network", "Network", "network-workgroup-symbolic", fc.NETWORK_URI)
+        for key, text, icon, obj, loc in remote_drives:
             self.objects[key] = obj
             phone = loc and phone_share_addr(loc)
             add(key, text, icon, loc or ("volume", obj), indent=14,
                 tooltip="Drop files here to send them to the phone" if phone else None,
                 end=("media-eject-symbolic", "Disconnect",
                      lambda k=key: self.unmount(k)) if phone else None)
-        if self.has_network:
-            add("network", "Network", "network-workgroup-symbolic", fc.NETWORK_URI)
         for n in self.settings.network_locations():
             add("net:" + n["url"], fn.display_name(n["url"], n["name"]), fn.icon_for(n["url"]),
                 n["url"], indent=14, tooltip=n["url"])
-        mounted_uris = {str(loc).rstrip("/") for _, _, _, _, loc in self.drives() if loc}
+        mounted_uris = {str(loc).rstrip("/") for _, _, _, _, loc in all_drives if loc}
         if self.settings.get("network_in_sidebar", True):
             md = meshdrop_devices_url()
             if md and md.rstrip("/") not in mounted_uris:
