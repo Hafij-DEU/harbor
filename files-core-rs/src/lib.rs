@@ -1,12 +1,13 @@
 //! Native Rust hot-path filesystem engine for Harbor Files.
 //!
-//! Zero-dependency C ABI loaded via Python `ctypes`:
+//! Zero-dependency C ABI loaded via Python `ctypes` with lock-free atomic flags
+//! (no libffi Python callbacks during multithreaded walks or copies):
 //! - `hb_tree_size`: multi-threaded recursive byte/file/folder counting
 //! - `hb_dir_size`: multi-threaded same-filesystem recursive size with time/entry budgets
 //! - `hb_space_scan`: multi-threaded child size breakdown for "What's using space"
 //! - `hb_search_walk`: fast recursive case-insensitive substring & glob search
 //! - `hb_copy_file`: zero-copy Linux `copy_file_range` (with 2 MiB buffer fallback),
-//!   live progress, pause, and cancel support
+//!   lock-free atomic progress, pause, and cancel flags
 
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -16,23 +17,20 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::PathBuf;
 use std::slice;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-type CancelCb = Option<extern "C" fn() -> i32>;
-type PauseCb = Option<extern "C" fn() -> i32>;
-type ProgressCb = Option<extern "C" fn(u64)>;
 type EmitCb = Option<extern "C" fn(*const u8, usize, *mut std::ffi::c_void) -> i32>;
 type SpaceEmitCb = Option<
     extern "C" fn(
-        *const u8, // name_ptr
-        usize,     // name_len
-        *const u8, // path_ptr
-        usize,     // path_len
-        i32,       // is_dir
-        u64,       // size
-        i32,       // complete
+        *const u8,
+        usize,
+        *const u8,
+        usize,
+        i32,
+        u64,
+        i32,
         *mut std::ffi::c_void,
     ),
 >;
@@ -49,11 +47,8 @@ extern "C" {
 }
 
 #[inline]
-fn is_cancelled(cb: CancelCb) -> bool {
-    match cb {
-        Some(f) => f() != 0,
-        None => false,
-    }
+unsafe fn flag_is_set(flag: *const AtomicI32) -> bool {
+    !flag.is_null() && (*flag).load(Ordering::Relaxed) != 0
 }
 
 unsafe fn path_from_raw(ptr: *const u8, len: usize) -> Option<PathBuf> {
@@ -68,15 +63,15 @@ fn worker_count(tasks: usize) -> usize {
     let cores = thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(4)
-        .min(8);
+        .min(4);
     tasks.min(cores).max(1)
 }
 
-fn walk_tree_subtree(root: PathBuf, stop: &AtomicBool) -> (u64, u64, u64) {
+fn walk_tree_subtree(root: PathBuf, cancel_flag: *const AtomicI32) -> (u64, u64, u64) {
     let (mut size, mut files, mut folders) = (0u64, 0u64, 0u64);
     let mut stack = vec![root];
     while let Some(dir) = stack.pop() {
-        if stop.load(Ordering::Relaxed) {
+        if unsafe { flag_is_set(cancel_flag) } {
             break;
         }
         let Ok(entries) = fs::read_dir(&dir) else {
@@ -105,7 +100,7 @@ fn walk_tree_subtree(root: PathBuf, stop: &AtomicBool) -> (u64, u64, u64) {
 pub unsafe extern "C" fn hb_tree_size(
     path_ptr: *const u8,
     path_len: usize,
-    cancel_cb: CancelCb,
+    cancel_flag: *const AtomicI32,
     out_bytes: *mut u64,
     out_files: *mut u64,
     out_folders: *mut u64,
@@ -135,7 +130,7 @@ pub unsafe extern "C" fn hb_tree_size(
     let mut subdirs: Vec<PathBuf> = Vec::new();
     if let Ok(entries) = fs::read_dir(&root) {
         for entry in entries.flatten() {
-            if is_cancelled(cancel_cb) {
+            if flag_is_set(cancel_flag) {
                 break;
             }
             let Ok(ft) = entry.file_type() else {
@@ -153,7 +148,7 @@ pub unsafe extern "C" fn hb_tree_size(
     }
 
     let top_folders = subdirs.len() as u64;
-    if subdirs.is_empty() || is_cancelled(cancel_cb) {
+    if subdirs.is_empty() || flag_is_set(cancel_flag) {
         *out_bytes = top_size;
         *out_files = top_files;
         *out_folders = top_folders;
@@ -164,34 +159,25 @@ pub unsafe extern "C" fn hb_tree_size(
     let total_files = AtomicU64::new(top_files);
     let total_folders = AtomicU64::new(top_folders);
     let next_idx = AtomicUsize::new(0);
-    let stop = AtomicBool::new(false);
+    let cancel_addr = cancel_flag as usize;
     let n_threads = worker_count(subdirs.len());
 
     thread::scope(|s| {
         for _ in 0..n_threads {
             s.spawn(|| loop {
-                if stop.load(Ordering::Relaxed) {
+                let cptr = cancel_addr as *const AtomicI32;
+                if unsafe { flag_is_set(cptr) } {
                     break;
                 }
                 let i = next_idx.fetch_add(1, Ordering::Relaxed);
                 if i >= subdirs.len() {
                     break;
                 }
-                let (b, f, d) = walk_tree_subtree(subdirs[i].clone(), &stop);
+                let (b, f, d) = walk_tree_subtree(subdirs[i].clone(), cptr);
                 total_bytes.fetch_add(b, Ordering::Relaxed);
                 total_files.fetch_add(f, Ordering::Relaxed);
                 total_folders.fetch_add(d, Ordering::Relaxed);
             });
-        }
-        // Main thread polls cancel_cb cleanly (safe for Python GIL callbacks!)
-        if cancel_cb.is_some() {
-            while next_idx.load(Ordering::Relaxed) < subdirs.len() {
-                if is_cancelled(cancel_cb) {
-                    stop.store(true, Ordering::Relaxed);
-                    break;
-                }
-                thread::sleep(Duration::from_millis(20));
-            }
         }
     });
 
@@ -203,7 +189,7 @@ pub unsafe extern "C" fn hb_tree_size(
 
 fn dir_size_internal(
     root: PathBuf,
-    cancel_cb: CancelCb,
+    cancel_flag: *const AtomicI32,
     budget: Option<Duration>,
     max_entries: u64,
 ) -> Option<(u64, bool)> {
@@ -230,7 +216,7 @@ fn dir_size_internal(
         }
     }
 
-    if is_cancelled(cancel_cb) {
+    if unsafe { flag_is_set(cancel_flag) } {
         return None;
     }
     if (max_entries > 0 && top_count > max_entries)
@@ -246,14 +232,15 @@ fn dir_size_internal(
     let total_count = AtomicU64::new(top_count);
     let next_idx = AtomicUsize::new(0);
     let stop = AtomicBool::new(false);
-    let cancelled_flag = AtomicBool::new(false);
     let truncated = AtomicBool::new(false);
+    let cancel_addr = cancel_flag as usize;
     let n_threads = worker_count(subdirs.len());
 
     thread::scope(|s| {
         for _ in 0..n_threads {
             s.spawn(|| loop {
-                if stop.load(Ordering::Relaxed) {
+                let cptr = cancel_addr as *const AtomicI32;
+                if stop.load(Ordering::Relaxed) || unsafe { flag_is_set(cptr) } {
                     break;
                 }
                 let i = next_idx.fetch_add(1, Ordering::Relaxed);
@@ -264,7 +251,7 @@ fn dir_size_internal(
                 let mut local_bytes: u64 = 0;
                 let mut local_count: u64 = 0;
                 while let Some(dir) = stack.pop() {
-                    if stop.load(Ordering::Relaxed) {
+                    if stop.load(Ordering::Relaxed) || unsafe { flag_is_set(cptr) } {
                         break;
                     }
                     let Ok(entries) = fs::read_dir(&dir) else {
@@ -284,7 +271,8 @@ fn dir_size_internal(
                         }
                     }
                     if local_count >= 512 {
-                        let cur = total_count.fetch_add(local_count, Ordering::Relaxed) + local_count;
+                        let cur =
+                            total_count.fetch_add(local_count, Ordering::Relaxed) + local_count;
                         local_count = 0;
                         if (max_entries > 0 && cur > max_entries)
                             || budget.map_or(false, |b| start.elapsed() > b)
@@ -307,38 +295,23 @@ fn dir_size_internal(
                 }
             });
         }
-
-        if cancel_cb.is_some() || budget.is_some() {
-            while next_idx.load(Ordering::Relaxed) < subdirs.len() && !stop.load(Ordering::Relaxed) {
-                if is_cancelled(cancel_cb) {
-                    cancelled_flag.store(true, Ordering::Relaxed);
-                    stop.store(true, Ordering::Relaxed);
-                    break;
-                }
-                if budget.map_or(false, |b| start.elapsed() > b) {
-                    truncated.store(true, Ordering::Relaxed);
-                    stop.store(true, Ordering::Relaxed);
-                    break;
-                }
-                thread::sleep(Duration::from_millis(15));
-            }
-        }
     });
 
-    if cancelled_flag.load(Ordering::Relaxed) || is_cancelled(cancel_cb) {
+    if unsafe { flag_is_set(cancel_flag) } {
         return None;
     }
-    Some((total_bytes.load(Ordering::Relaxed), !truncated.load(Ordering::Relaxed)))
+    Some((
+        total_bytes.load(Ordering::Relaxed),
+        !truncated.load(Ordering::Relaxed),
+    ))
 }
 
-/// Multi-threaded recursive directory size staying on the same filesystem (`st_dev`),
-/// with optional time budget (ms) and max_entries cap.
-/// Returns 0 on success (complete=1 or 0), -1 on lstat error or cancellation.
+/// Multi-threaded recursive directory size staying on the same filesystem (`st_dev`).
 #[no_mangle]
 pub unsafe extern "C" fn hb_dir_size(
     path_ptr: *const u8,
     path_len: usize,
-    cancel_cb: CancelCb,
+    cancel_flag: *const AtomicI32,
     budget_ms: u64,
     max_entries: u64,
     out_bytes: *mut u64,
@@ -359,7 +332,7 @@ pub unsafe extern "C" fn hb_dir_size(
         None
     };
 
-    match dir_size_internal(root, cancel_cb, budget, max_entries) {
+    match dir_size_internal(root, cancel_flag, budget, max_entries) {
         Some((bytes, complete)) => {
             *out_bytes = bytes;
             *out_complete = if complete { 1 } else { 0 };
@@ -370,14 +343,12 @@ pub unsafe extern "C" fn hb_dir_size(
 }
 
 /// Multi-threaded child space breakdown for "What's using space".
-/// Walks all child directories in parallel across CPU cores, sorts biggest-first,
-/// and emits each child via `emit_cb`.
 #[no_mangle]
 pub unsafe extern "C" fn hb_space_scan(
     folder_ptr: *const u8,
     folder_len: usize,
     budget_ms: u64,
-    cancel_cb: CancelCb,
+    cancel_flag: *const AtomicI32,
     emit_cb: SpaceEmitCb,
     user_data: *mut std::ffi::c_void,
 ) -> i32 {
@@ -407,20 +378,21 @@ pub unsafe extern "C" fn hb_space_scan(
         items.push((name, p, is_dir, sz));
     }
 
-    if items.is_empty() || is_cancelled(cancel_cb) {
+    if items.is_empty() || flag_is_set(cancel_flag) {
         return 0;
     }
 
     let results: Vec<std::sync::Mutex<Option<(String, PathBuf, bool, u64, bool)>>> =
         (0..items.len()).map(|_| std::sync::Mutex::new(None)).collect();
     let next_idx = AtomicUsize::new(0);
-    let stop = AtomicBool::new(false);
+    let cancel_addr = cancel_flag as usize;
     let n_threads = worker_count(items.len());
 
     thread::scope(|s| {
         for _ in 0..n_threads {
             s.spawn(|| loop {
-                if stop.load(Ordering::Relaxed) {
+                let cptr = cancel_addr as *const AtomicI32;
+                if unsafe { flag_is_set(cptr) } {
                     break;
                 }
                 let i = next_idx.fetch_add(1, Ordering::Relaxed);
@@ -429,27 +401,20 @@ pub unsafe extern "C" fn hb_space_scan(
                 }
                 let (ref name, ref path, is_dir, file_sz) = items[i];
                 if !is_dir {
-                    *results[i].lock().unwrap() = Some((name.clone(), path.clone(), false, file_sz, true));
+                    *results[i].lock().unwrap() =
+                        Some((name.clone(), path.clone(), false, file_sz, true));
                     continue;
                 }
-                let rem = total_budget.map(|b| b.saturating_sub(start.elapsed()).max(Duration::from_millis(500)));
-                if let Some((sz, comp)) = dir_size_internal(path.clone(), None, rem, 300_000) {
+                let rem = total_budget
+                    .map(|b| b.saturating_sub(start.elapsed()).max(Duration::from_millis(500)));
+                if let Some((sz, comp)) = dir_size_internal(path.clone(), cptr, rem, 300_000) {
                     *results[i].lock().unwrap() = Some((name.clone(), path.clone(), true, sz, comp));
                 }
             });
         }
-        if cancel_cb.is_some() {
-            while next_idx.load(Ordering::Relaxed) < items.len() {
-                if is_cancelled(cancel_cb) {
-                    stop.store(true, Ordering::Relaxed);
-                    break;
-                }
-                thread::sleep(Duration::from_millis(20));
-            }
-        }
     });
 
-    if stop.load(Ordering::Relaxed) || is_cancelled(cancel_cb) {
+    if flag_is_set(cancel_flag) {
         return 0;
     }
 
@@ -593,7 +558,7 @@ pub unsafe extern "C" fn hb_search_walk(
     query_len: usize,
     show_hidden: i32,
     limit: u64,
-    cancel_cb: CancelCb,
+    cancel_flag: *const AtomicI32,
     emit_cb: EmitCb,
     user_data: *mut std::ffi::c_void,
 ) -> i32 {
@@ -617,7 +582,7 @@ pub unsafe extern "C" fn hb_search_walk(
     let mut found: u64 = 0;
 
     while let Some(folder) = stack.pop() {
-        if is_cancelled(cancel_cb) {
+        if flag_is_set(cancel_flag) {
             return 0;
         }
         let entries = match fs::read_dir(&folder) {
@@ -626,7 +591,7 @@ pub unsafe extern "C" fn hb_search_walk(
         };
         let mut subdirs: Vec<PathBuf> = Vec::new();
         for entry in entries.flatten() {
-            if is_cancelled(cancel_cb) {
+            if flag_is_set(cancel_flag) {
                 return 0;
             }
             let os_name = entry.file_name();
@@ -659,9 +624,7 @@ pub unsafe extern "C" fn hb_search_walk(
 }
 
 /// Zero-copy Linux `copy_file_range` (4 MiB chunks) with seamless fallback to
-/// 2 MiB userspace buffered I/O, live progress, pause, and cancel callbacks.
-///
-/// Returns: `0` on success, `1` if cancelled, `-1` on I/O error.
+/// 2 MiB userspace buffered I/O, using lock-free atomic flags (zero libffi callbacks).
 #[no_mangle]
 pub unsafe extern "C" fn hb_copy_file(
     src_ptr: *const u8,
@@ -669,9 +632,9 @@ pub unsafe extern "C" fn hb_copy_file(
     dst_ptr: *const u8,
     dst_len: usize,
     overwrite: i32,
-    cancel_cb: CancelCb,
-    pause_cb: PauseCb,
-    progress_cb: ProgressCb,
+    cancel_flag: *const AtomicI32,
+    pause_flag: *const AtomicI32,
+    progress_out: *const AtomicU64,
 ) -> i32 {
     let (Some(src), Some(dst)) = (path_from_raw(src_ptr, src_len), path_from_raw(dst_ptr, dst_len))
     else {
@@ -705,13 +668,13 @@ pub unsafe extern "C" fn hb_copy_file(
     let mut copied: u64 = 0;
 
     loop {
-        if is_cancelled(cancel_cb) {
+        if flag_is_set(cancel_flag) {
             drop(writer);
             let _ = fs::remove_file(&dst);
             return 1;
         }
-        while pause_cb.map_or(false, |p| p() != 0) {
-            if is_cancelled(cancel_cb) {
+        while flag_is_set(pause_flag) {
+            if flag_is_set(cancel_flag) {
                 drop(writer);
                 let _ = fs::remove_file(&dst);
                 return 1;
@@ -732,12 +695,11 @@ pub unsafe extern "C" fn hb_copy_file(
                 break;
             } else if n > 0 {
                 copied = copied.saturating_add(n as u64);
-                if let Some(cb) = progress_cb {
-                    cb(copied);
+                if !progress_out.is_null() {
+                    (*progress_out).store(copied, Ordering::Relaxed);
                 }
                 continue;
             } else {
-                // Fallback to userspace buffered copy (e.g., EXDEV / EOPNOTSUPP)
                 use_cfr = false;
                 buf.resize(2 * 1024 * 1024, 0);
             }
@@ -758,8 +720,8 @@ pub unsafe extern "C" fn hb_copy_file(
             return -1;
         }
         copied = copied.saturating_add(n as u64);
-        if let Some(cb) = progress_cb {
-            cb(copied);
+        if !progress_out.is_null() {
+            (*progress_out).store(copied, Ordering::Relaxed);
         }
     }
 
@@ -799,13 +761,13 @@ mod tests {
         let p = tmp.as_os_str().as_bytes();
         let (mut b, mut f, mut d) = (0u64, 0u64, 0u64);
         unsafe {
-            assert_eq!(hb_tree_size(p.as_ptr(), p.len(), None, &mut b, &mut f, &mut d), 0);
+            assert_eq!(hb_tree_size(p.as_ptr(), p.len(), std::ptr::null(), &mut b, &mut f, &mut d), 0);
         }
         assert_eq!((b, f, d), (750, 3, 2));
 
         let (mut db, mut comp) = (0u64, 0i32);
         unsafe {
-            assert_eq!(hb_dir_size(p.as_ptr(), p.len(), None, 5000, 10000, &mut db, &mut comp), 0);
+            assert_eq!(hb_dir_size(p.as_ptr(), p.len(), std::ptr::null(), 5000, 10000, &mut db, &mut comp), 0);
         }
         assert_eq!((db, comp), (750, 1));
         let _ = fs::remove_dir_all(&tmp);

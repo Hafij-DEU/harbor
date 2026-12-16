@@ -13,6 +13,14 @@ MAX_UPDATES = 4
 RELEASES = (
     (
         VERSION,
+        "Crash Fix & Lock-Free Rust Bridge",
+        (
+            "Fixed a crash when opening drives caused by libffi ctypes callbacks during concurrent folder size scans.",
+            "Switched the Rust core bridge to lock-free atomic flags for rock-solid stability under Python 3.14 + GTK4.",
+        ),
+    ),
+    (
+        "0.6.0",
         "Native Rust Engine & Zero-Copy Transfers",
         (
             "Multi-threaded Rust folder sizes and “What’s using space” scanner across CPU cores.",
@@ -33,13 +41,6 @@ RELEASES = (
         "Modern Transfer Progress Window",
         (
             "Windows 11-style transfer window with live accent speed graph, ETA, stat tiles, and current file pill.",
-        ),
-    ),
-    (
-        "0.5.66",
-        "In-App Release Notes",
-        (
-            "What’s New opens automatically after updates and is available anytime from the Harbor Files menu.",
         ),
     ),
 )
