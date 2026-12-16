@@ -10,6 +10,7 @@ import json
 import os
 import re
 import threading
+import time
 import stat
 import urllib.parse
 
@@ -672,6 +673,18 @@ class Job:
         self.sticky = None   # choice applied to all further conflicts
         self.total = 0
         self.done = 0
+        self.items_total = 0
+        self.items_done = 0
+        self.current_name = ""
+        self.src_dir = ""
+        self.dest_dir = ""
+        self.move = False
+        self.started_at = None
+        self.paused = False
+        self._pause_cond = threading.Condition()
+        self._pause_started = None
+        self._paused_seconds = 0.0
+        self._samples = []   # [(monotonic_ts, done_bytes)]
         self.errors = []
         self.copied = []      # resulting destination paths
         self.skipped = 0
@@ -679,6 +692,31 @@ class Job:
 
     def cancel(self):
         self.cancellable.cancel()
+        with self._pause_cond:
+            self._pause_cond.notify_all()
+
+    def pause(self):
+        with self._pause_cond:
+            if not self.paused:
+                self.paused = True
+                self._pause_started = time.monotonic()
+
+    def resume(self):
+        with self._pause_cond:
+            if self.paused:
+                self.paused = False
+                if self._pause_started is not None:
+                    self._paused_seconds += max(0.0, time.monotonic() - self._pause_started)
+                    self._pause_started = None
+                self._samples.clear()
+                self._pause_cond.notify_all()
+
+    def wait_if_paused(self):
+        if self.paused:
+            with self._pause_cond:
+                while self.paused and not self.cancelled:
+                    self._pause_cond.wait(0.2)
+        self.check()
 
     @property
     def cancelled(self):
@@ -702,8 +740,44 @@ class Job:
         return choice
 
     def progress(self, current):
+        self.current_name = current or ""
         if self.progress_cb:
             self.progress_cb(self.done, self.total, current)
+
+    def elapsed(self, now=None):
+        if self.started_at is None:
+            return 0.0
+        now = time.monotonic() if now is None else now
+        paused = self._paused_seconds
+        if self.paused and self._pause_started is not None:
+            paused += max(0.0, now - self._pause_started)
+        return max(0.0, now - self.started_at - paused)
+
+    def sample_speed(self, now=None):
+        """Record current progress and return smoothed transfer speed in bytes/sec."""
+        if self.paused:
+            return 0.0
+        now = time.monotonic() if now is None else now
+        done = self.done
+        self._samples.append((now, done))
+        cutoff = now - 3.0
+        while len(self._samples) > 2 and self._samples[0][0] < cutoff:
+            self._samples.pop(0)
+        if len(self._samples) >= 2:
+            dt = self._samples[-1][0] - self._samples[0][0]
+            db = self._samples[-1][1] - self._samples[0][1]
+            if dt >= 0.25 and db >= 0:
+                return db / dt
+        el = self.elapsed(now)
+        return (done / el) if el > 0.1 else 0.0
+
+    def eta_seconds(self, speed=None):
+        if self.paused or not self.total or self.done >= self.total:
+            return None
+        spd = self.sample_speed() if speed is None else speed
+        if spd <= 0:
+            return None
+        return max(0.0, (self.total - self.done) / spd)
 
 
 def tree_size(path, cancel=None):
@@ -748,19 +822,24 @@ def _isdir(path):
 
 
 def _copy_file(job, src, dst, overwrite):
+    job.wait_if_paused()
     flags = Gio.FileCopyFlags.NOFOLLOW_SYMLINKS | Gio.FileCopyFlags.ALL_METADATA
     if overwrite:
         flags |= Gio.FileCopyFlags.OVERWRITE
     base = job.done
+    name = os.path.basename(src)
+    job.progress(name)
 
     def prog(cur, _tot, *_):
+        job.wait_if_paused()
         job.done = base + cur
-        job.progress(os.path.basename(src))
+        job.progress(name)
     Gio.File.new_for_path(src).copy(Gio.File.new_for_path(dst), flags, job.cancellable, prog, None)
     try:
         job.done = base + os.lstat(src).st_size
     except OSError:
         pass
+    job.items_done += 1
 
 
 def _remove_tree(path, cancellable=None):
@@ -772,7 +851,7 @@ def _remove_tree(path, cancellable=None):
 
 def _transfer(job, src, dest_dir, move, name=None):
     """Copy or move one entry into dest_dir, handling conflicts."""
-    job.check()
+    job.wait_if_paused()
     name = name or os.path.basename(src.rstrip("/"))
     dst = os.path.join(dest_dir, name)
     merge = False
@@ -788,7 +867,9 @@ def _transfer(job, src, dest_dir, move, name=None):
         if choice == SKIP:
             job.skipped += 1
             try:
-                job.done += tree_size(src)[0]
+                sz, fl, _ = tree_size(src)
+                job.done += sz
+                job.items_done += fl
             except OSError:
                 pass
             return None
@@ -810,9 +891,12 @@ def _transfer(job, src, dest_dir, move, name=None):
             flags = Gio.FileCopyFlags.NOFOLLOW_SYMLINKS | Gio.FileCopyFlags.NO_FALLBACK_FOR_MOVE
             if overwrite:
                 flags |= Gio.FileCopyFlags.OVERWRITE
+            job.progress(name)
             Gio.File.new_for_path(src).move(Gio.File.new_for_path(dst), flags, job.cancellable,
                                             None, None)
-            job.done += tree_size(dst)[0]
+            sz, fl, _ = tree_size(dst)
+            job.done += sz
+            job.items_done += fl
             job.progress(name)
             return dst
         except GLib.Error as e:
@@ -867,7 +951,19 @@ def transfer(job, sources, dest_dir, move=False):
     Never overwrites without job.ask() saying REPLACE. Returns job; check
     job.errors / job.copied / job.cancelled afterwards.
     """
-    job.total = sum(tree_size(s)[0] for s in sources)
+    job.move = bool(move)
+    job.dest_dir = dest_dir or ""
+    if sources:
+        job.src_dir = os.path.dirname(sources[0].rstrip("/")) or "/"
+    job.started_at = time.monotonic()
+    total_bytes = 0
+    total_files = 0
+    for s in sources:
+        sz, fl, _ = tree_size(s)
+        total_bytes += sz
+        total_files += fl
+    job.total = total_bytes
+    job.items_total = max(total_files, len(sources))
     for src in sources:
         try:
             if _isdir(src) and (is_inside(dest_dir, src) or is_inside(

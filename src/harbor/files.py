@@ -771,10 +771,13 @@ class FilesWindow(HarborWindow):
         self.ops_box = Gtk.Box(spacing=8, visible=False)
         self.ops_label = Gtk.Label(ellipsize=3, max_width_chars=40)
         self.ops_bar = Gtk.ProgressBar(width_request=160, valign=Gtk.Align.CENTER)
+        show_win = Gtk.Button(icon_name="window-new-symbolic", css_classes=["flat"],
+                              tooltip_text="Show transfer window", valign=Gtk.Align.CENTER)
+        show_win.connect("clicked", lambda *_: self.ops.show_transfer_window())
         cancel = Gtk.Button(icon_name="process-stop-symbolic", css_classes=["flat"],
                             tooltip_text="Cancel all operations", valign=Gtk.Align.CENTER)
         cancel.connect("clicked", lambda *_: self.ops.cancel_all())
-        for w in (self.ops_label, self.ops_bar, cancel):
+        for w in (self.ops_label, self.ops_bar, show_win, cancel):
             self.ops_box.append(w)
         status.append(self.ops_box)
         self.status_bar = status

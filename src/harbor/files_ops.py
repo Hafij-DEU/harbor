@@ -6,6 +6,7 @@ import threading
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from . import files_core as fc
+from .files_transfer import TransferWindow
 from .files_view import set_clip_marks
 from .files_meshdrop import DriveConflict, mounted_drive_destination, queue_mounted_paste
 
@@ -24,6 +25,7 @@ class Operations:
         self.win = window
         self.jobs = []
         self._tick = None
+        self._transfer_win = None
         self.internal = None   # (cut, [paths]) we put on the clipboard
         self.clipboard = window.get_clipboard()
         self.clipboard.connect("changed", self._clip_changed)
@@ -52,15 +54,34 @@ class Operations:
         fc.run_in_thread(lambda: fn(job), done)
         return job
 
+    def _transfer_jobs(self):
+        return [j for j in self.jobs if getattr(j, "show_transfer_window", False)]
+
+    def show_transfer_window(self):
+        tjobs = self._transfer_jobs()
+        if not tjobs:
+            return
+        if self._transfer_win is None:
+            self._transfer_win = TransferWindow(self.win)
+        self._transfer_win.sync_jobs(tjobs)
+        self._transfer_win.present()
+
     def _show_progress(self):
         box = self.win.ops_box
+        tjobs = self._transfer_jobs()
         if not self.jobs:
             box.set_visible(False)
+            if self._transfer_win is not None:
+                self._transfer_win.sync_jobs([])
             if self._tick:
                 GLib.source_remove(self._tick)
                 self._tick = None
             return
         box.set_visible(True)
+        if tjobs and self._transfer_win is not None:
+            self._transfer_win.sync_jobs(tjobs)
+        elif not tjobs and self._transfer_win is not None:
+            self._transfer_win.sync_jobs([])
         if self._tick is None:
             self._tick = GLib.timeout_add(150, self._update_progress)
         self._update_progress()
@@ -79,6 +100,8 @@ class Operations:
             self.win.ops_bar.set_fraction(min(1.0, frac))
         else:
             self.win.ops_bar.pulse()
+        if self._transfer_win is not None:
+            self._transfer_win.sync_jobs(self._transfer_jobs())
         return True
 
     def cancel_all(self):
@@ -133,9 +156,15 @@ class Operations:
             self._transfer_to_drive(destination, paths, move)
             return None
         job = fc.Job(ask=self._ask_conflict)
+        job.show_transfer_window = True
+        job.move = bool(move)
+        job.dest_dir = dest_dir
+        job.src_dir = os.path.dirname(paths[0].rstrip("/")) or "/"
         n = len(paths)
         label = "%s %s" % ("Moving" if move else "Copying", fc.item_count_text(n))
-        return self._start(label, lambda j: fc.transfer(j, paths, dest_dir, move), job, on_done)
+        started = self._start(label, lambda j: fc.transfer(j, paths, dest_dir, move), job, on_done)
+        self.show_transfer_window()
+        return started
 
     def trash(self, paths, on_done=None):
         if not paths:
