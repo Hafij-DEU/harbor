@@ -7,13 +7,28 @@
 **A Windows 11-style Task Manager for GNOME.**
 
 [![Release](https://img.shields.io/github/v/release/Hafij-DEU/harbor?filter=taskmgr-v*&label=release&color=1e88e5)](https://github.com/Hafij-DEU/harbor/releases?q=taskmgr-v&expanded=true)
-![Python](https://img.shields.io/badge/Python-GTK%204-3776ab?logo=python&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-egui-3776ab?logo=python&logoColor=white)
 
 [← Harbor](../README.md) · [Files](files.md) · [Settings](../settings/README.md) · [Android](../android/README.md)
 
 </div>
 
 ---
+
+## Build and run
+
+Use stable Rust with Cargo, a C linker, pkg-config, binutils, and the usual GNOME Wayland or X11 and OpenGL libraries. From the repository root run
+
+```sh
+cargo test --release --locked --manifest-path taskmgr/Cargo.toml
+./build-deb.sh taskmgr
+bin/harbor-taskmgr --page performance:memory
+bin/harbor-taskmgr sweep-report --json
+```
+
+The native package includes the Rust window, Rust polkit helpers, launcher actions and icon. Settings remain in `$XDG_CONFIG_HOME/harbor/taskmgr.json` and cumulative history in `$XDG_DATA_HOME/harbor/app-history.json`, with the usual ~/.config and ~/.local/share defaults. Settings → What’s new reads the bundled [release data](../taskmgr/releases.json). Add each release first and keep the version in sync with Cargo.toml.
+
+For testing, use private XDG config and data directories and set `HARBOR_DRY_RUN=1` to suppress app actions. Preferences still save. Resizing swap stages a replacement before switching, so the new file plus 2 GiB of free space must fit alongside the old one. The screenshots below show the earlier GTK interface.
 
 ![Processes](taskmgr-processes.png)
 
@@ -83,7 +98,7 @@ Memory optimisation sets zram size and compression, the swap file, zswap, swappi
 ## Install
 
 ```bash
-sudo apt install ./harbor-taskmgr_*_all.deb
+sudo apt install ./harbor-taskmgr_*_$(dpkg --print-architecture).deb
 harbor-taskmgr                          # or: harbor-taskmgr --page performance:memory
 ```
 

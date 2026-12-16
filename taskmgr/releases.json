@@ -1,0 +1,6 @@
+[
+ ["0.4.0","2026-12-16",[["Improved","Task Manager now runs as a native Rust app and keeps your settings and app history."],["New","Review recent changes anytime from Settings."]]],
+ ["0.3.12","2026-12-13",[["Improved","Blush uses a lighter touch of your desktop accent colour."]]],
+ ["0.3.11","2026-12-12",[["Improved","Blush follows your system accent colour."]]],
+ ["0.3.10","2026-12-11",[["New","Add installed apps directly from Startup apps."]]]
+]

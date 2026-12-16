@@ -1,10 +1,5 @@
 #!/bin/bash
-# Build one .deb per app: dist/harbor-files_<v>_all.deb and
-# dist/harbor-taskmgr_<v>_all.deb. Each app has its own version
-# (src/harbor/__init__.py) and its own copy of the shared modules in
-# /usr/lib/harbor-<app>, so the two packages never own the same file.
-#   ./build-deb.sh            both apps
-#   ./build-deb.sh files      only Harbor Files
+# Build Files (Python) and Task Manager (native Rust) independently.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -16,6 +11,10 @@ if [ ${#APPS[@]} -eq 0 ]; then
 fi
 
 version_of() {
+    if [ "$1" = taskmgr ]; then
+        sed -n 's/^version *= *"\(.*\)"/\1/p' taskmgr/Cargo.toml
+        return
+    fi
     local key
     key=$(echo "$1" | tr '[:lower:]' '[:upper:]')_VERSION
     sed -n "s/^$key = \"\(.*\)\"/\1/p" src/harbor/__init__.py
@@ -37,7 +36,8 @@ control() {   # app version stage
  locations (FTP, SFTP, SMB, WebDAV) and Share over Wi-Fi with a PIN.
  Delete moves to the trash; permanent delete asks first."
     else
-        recommends="pkexec, network-manager, zram-tools"
+        depends="libc6 (>= $glibc), libgcc-s1, libgl1, libegl1, libx11-6, libxkbcommon0, libwayland-client0, libglib2.0-bin, systemd, xdg-utils, util-linux, coreutils"
+        recommends="pkexec, libnotify-bin, zenity, zram-tools"
         desc="Windows 11-style Task Manager for GNOME
  Harbor Task Manager: processes grouped by app with End task and
  Efficiency mode, live CPU / memory / swap / disk / network / GPU graphs,
@@ -52,7 +52,7 @@ Package: harbor-$app
 Version: $v
 Section: gnome
 Priority: optional
-Architecture: all
+Architecture: $arch
 Depends: $depends
 Recommends: $recommends
 Breaks: harbor (<< 0.6)
@@ -64,25 +64,34 @@ CTL
 }
 
 build() {
-    local a=$1 v stage lib n f
+    local a=$1 v stage lib n f arch=all native glibc
     v=$(version_of "$a")
     [ -n "$v" ] || { echo "no ${a^^}_VERSION in src/harbor/__init__.py" >&2; exit 1; }
     stage=$(mktemp -d)       # dpkg rejects the 777 dirs of the NTFS checkout
     chmod 755 "$stage"
-    lib="$stage/usr/lib/harbor-$a/harbor"
-    for f in src/harbor/common.py src/harbor/planner_glass.py src/harbor/"$a".py src/harbor/"$a"_*.py; do
-        [ -f "$f" ] && install -Dm644 "$f" "$lib/$(basename "$f")"
-    done
-    # this package's version becomes VERSION (About dialogs)
-    sed "s/^VERSION = .*/VERSION = \"$v\"/" src/harbor/__init__.py > "$lib/__init__.py"
-    chmod 644 "$lib/__init__.py"
-    install -Dm755 "bin/harbor-$a" "$stage/usr/bin/harbor-$a"
+    if [ "$a" = taskmgr ]; then
+        arch=$(dpkg --print-architecture)
+        cargo build --locked --release --manifest-path taskmgr/Cargo.toml --bins
+        native="${CARGO_TARGET_DIR:-taskmgr/target}/release"
+        glibc=$(objdump -T "$native/harbor-taskmgr" "$native/harbor-swap" "$native/harbor-process" | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -1 | cut -d_ -f2)
+        install -Dm755 "$native/harbor-taskmgr" "$stage/usr/bin/harbor-taskmgr"
+    else
+        lib="$stage/usr/lib/harbor-$a/harbor"
+        for f in src/harbor/common.py src/harbor/planner_glass.py src/harbor/"$a".py src/harbor/"$a"_*.py; do
+            [ -f "$f" ] && install -Dm644 "$f" "$lib/$(basename "$f")"
+        done
+        # this package's version becomes VERSION (About dialogs)
+        sed "s/^VERSION = .*/VERSION = \"$v\"/" src/harbor/__init__.py > "$lib/__init__.py"
+        chmod 644 "$lib/__init__.py"
+        install -Dm755 "bin/harbor-$a" "$stage/usr/bin/harbor-$a"
+    fi
     n=io.github.hafij_deu.Harbor.${ID[$a]}
     install -Dm644 "data/$n.desktop" "$stage/usr/share/applications/$n.desktop"
     install -Dm644 "data/icons/$n.svg" "$stage/usr/share/icons/hicolor/scalable/apps/$n.svg"
     if [ "$a" = taskmgr ]; then
         # Memory Sweep page: root helper for swap / zram / zswap and its polkit action.
-        install -Dm755 data/harbor-swap "$stage/usr/libexec/harbor/harbor-swap"
+        install -Dm755 "$native/harbor-swap" "$stage/usr/libexec/harbor/harbor-swap"
+        install -Dm755 "$native/harbor-process" "$stage/usr/libexec/harbor/harbor-process"
         install -Dm644 data/io.github.hafij_deu.Harbor.policy \
             "$stage/usr/share/polkit-1/actions/io.github.hafij_deu.Harbor.policy"
     else
@@ -112,7 +121,7 @@ SH
     cp "$stage/DEBIAN/postinst" "$stage/DEBIAN/postrm"
     chmod 755 "$stage/DEBIAN/postinst" "$stage/DEBIAN/postrm"
     mkdir -p dist
-    dpkg-deb --root-owner-group --build "$stage" "dist/harbor-${a}_${v}_all.deb"
+    dpkg-deb --root-owner-group --build "$stage" "dist/harbor-${a}_${v}_${arch}.deb"
     rm -rf "$stage"
 }
 

@@ -6,7 +6,7 @@
 #
 # HB_FILES_JSON=settings.json seeds the Files settings for the run.
 #
-# APP is files, settings or taskmgr. Each --do runs in order (globals: win,
+# APP is files. Each --do runs in order (globals: win,
 # app, Gtk, GLib, Adw) with --delay ms between them, then the window is
 # rendered. The app runs with HARBOR_DRY_RUN=1 and an in-memory GSettings
 # backend, so nothing on the real system changes.

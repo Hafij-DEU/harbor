@@ -1,4 +1,5 @@
 dist/
+taskmgr/target/
 __pycache__/
 *.pyc
 # Settings app is not finished yet; kept out of the repo until it is.

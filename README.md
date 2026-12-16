@@ -28,7 +28,7 @@ They follow your GNOME light/dark mode and accent colour, and they edit the real
 | | App | What it is | Stack | Guide |
 | :-: | --- | --- | --- | --- |
 | <img src="data/icons/io.github.hafij_deu.Harbor.Files.svg" width="40"> | **Harbor Files** | File manager with tabs, a ribbon or command bar, previews, folder colours, an icon for every file type, 7-Zip, network places and Share over Wi-Fi. | Python · GTK 4 | [docs/files.md](docs/files.md) |
-| <img src="data/icons/io.github.hafij_deu.Harbor.TaskManager.svg" width="40"> | **Harbor Task Manager** | Processes, live performance graphs, Memory Sweep, startup apps, services and memory tuning (zram, swap, zswap). | Python · GTK 4 | [docs/taskmgr.md](docs/taskmgr.md) |
+| <img src="data/icons/io.github.hafij_deu.Harbor.TaskManager.svg" width="40"> | **Harbor Task Manager** | Processes, live performance graphs, Memory Sweep, startup apps, services and memory tuning (zram, swap, zswap). | Rust · egui | [docs/taskmgr.md](docs/taskmgr.md) |
 | <img src="settings/assets/win11-settings.svg" width="40"> | **Harbor Settings** | Settings app that edits the real system: display, sound, network, Bluetooth, apps, updates, desktop and GNOME extensions. | Rust · egui | [settings/README.md](settings/README.md) |
 | <img src="android/app/src/main/res/drawable-nodpi/ic_launcher_art.png" width="40"> | **Harbor Files for Android** | Phone file manager with a Recent feed, categories, an FTP server and a one-scan link to the PC. | Java · Android 10+ | [android/README.md](android/README.md) |
 
@@ -58,7 +58,7 @@ More pictures are in the [Files guide](docs/files.md#gallery) and the [Task Mana
 Download the packages you want from [Releases](https://github.com/Hafij-DEU/harbor/releases) and install them with apt:
 
 ```bash
-sudo apt install ./harbor-files_*_all.deb ./harbor-taskmgr_*_all.deb ./win11-settings_*_amd64.deb
+sudo apt install ./harbor-files_*_all.deb ./harbor-taskmgr_*_$(dpkg --print-architecture).deb ./win11-settings_*_amd64.deb
 ```
 
 | Package | Command | Notes |
@@ -73,6 +73,7 @@ The packages replace the old combined `harbor` package.
 ## Build and test
 
 ```bash
+cargo test --locked --release --manifest-path taskmgr/Cargo.toml
 ./build-deb.sh                 # Files and Task Manager; ./build-deb.sh files for one
 PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q -p no:cacheprovider tests/
 tools/shot.sh files shot.png   # screenshot in a private headless GNOME Shell
@@ -95,7 +96,8 @@ tools/shot.sh files shot.png   # screenshot in a private headless GNOME Shell
 ## Repository layout
 
 ```text
-src/harbor/      Files and Task Manager (Python, GTK 4, libadwaita)
+src/harbor/      Files (Python, GTK 4, libadwaita)
+taskmgr/         Task Manager and polkit helper (Rust)
 data/            desktop files, polkit policy, bundled harbor-* icon set
 settings/        Harbor Settings (Rust, eframe/egui)
 android/         Harbor Files for Android (Gradle)
