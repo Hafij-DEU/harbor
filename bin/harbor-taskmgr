@@ -1,9 +1,5 @@
-#!/usr/bin/env python3
-import os, sys
-here = os.path.dirname(os.path.realpath(__file__))
-for p in (os.path.join(here, "..", "lib", "harbor-taskmgr"), os.path.join(here, "..", "src")):
-    if os.path.isfile(os.path.join(p, "harbor", "__init__.py")):
-        sys.path.insert(0, p)
-        break
-from harbor.taskmgr import main
-sys.exit(main(sys.argv))
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+bash taskmgr/cargo.sh build --locked --release --manifest-path taskmgr/Cargo.toml --bin harbor-taskmgr
+exec "${CARGO_TARGET_DIR:-taskmgr/target}/release/harbor-taskmgr" "$@"

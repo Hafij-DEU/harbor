@@ -17,18 +17,18 @@
 
 ## Build and run
 
-Use stable Rust with Cargo, a C linker, binutils, Python 3, PyGObject, GTK 4 and libadwaita 1.7 or newer. From the repository root run
+Use stable Rust with Cargo, a C linker, binutils, pkg-config and development files for GTK 4.14+ and libadwaita 1.7+. On Debian or Ubuntu with GLib development files, the build wrapper can also link installed GTK and libadwaita runtime libraries. From the repository root run
 
 ```sh
-cargo test --release --locked --manifest-path taskmgr/Cargo.toml
+bash taskmgr/cargo.sh test --release --locked --manifest-path taskmgr/Cargo.toml
 ./build-deb.sh taskmgr
 bin/harbor-taskmgr --page performance:memory
 bin/harbor-taskmgr sweep-report --json
 ```
 
-Version 0.4.1 restores the original GTK and libadwaita interface. A Rust worker supplies process identity, CPU time, private memory and disk rates over private pipes. Rust helpers handle privileged process actions and memory tuning. Python handles the GTK interface, device graphs, Memory Sweep, app grouping, history and desktop integration. Settings remain in `$XDG_CONFIG_HOME/harbor/taskmgr.json` and cumulative history in `$XDG_DATA_HOME/harbor/app-history.json`, with the usual ~/.config and ~/.local/share defaults. Settings → What’s new reads the bundled [release data](../taskmgr/releases.json). Add each release first and keep the version in sync with Cargo.toml.
+Version 0.4.1 runs entirely in Rust. The native GTK 4 and libadwaita frontend uses Cairo for its live graphs. A background thread reads Linux process and device counters. Two separate Rust helpers handle privileged process actions and memory tuning through polkit. Settings remain in `$XDG_CONFIG_HOME/harbor/taskmgr.json` and cumulative history in `$XDG_DATA_HOME/harbor/app-history.json`, with the usual ~/.config and ~/.local/share defaults. Settings → What’s new reads the bundled [release data](../taskmgr/releases.json). Add each release first and keep the version in sync with Cargo.toml.
 
-For testing, use private XDG config and data directories and set `HARBOR_DRY_RUN=1` to suppress app actions. Preferences still save. Resizing swap stages a replacement before switching, so the new file plus 2 GiB of free space must fit alongside the old one. The screenshots below show the restored layout. Glass and accent colours follow your desktop and Harbor preferences.
+For testing, use private XDG config and data directories and set `HARBOR_DRY_RUN=1` to suppress app actions. Preferences still save. Resizing swap stages a replacement before switching, so the new file plus 2 GiB of free space must fit alongside the old one. The screenshots below show the restored layout. Light and dark modes follow the desktop. The Rust frontend approximates Harbor glass presets.
 
 ![Processes](taskmgr-processes.png)
 
@@ -66,7 +66,7 @@ Linux has no per-process network speed without root. The Network column shows op
 
 Memory optimisation sets zram size and compression, the swap file, zswap, swappiness and cache pressure. Changes that need root ask for your password through polkit.
 
-**Glass effect** picks Off, Soft, Strong or the same glass as all Harbor apps; the full set of options is in [Harbor Settings › Personalisation](../settings/README.md#glass-effects).
+**Glass** offers Harbor, Off, Soft, Strong and Planner styles. Custom preserves your existing glass configuration.
 
 ![Settings](taskmgr-settings.png)
 

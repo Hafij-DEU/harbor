@@ -8,7 +8,7 @@ import os
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "harbor")
 
 # keep in sync with build-deb.sh
-EXTRA = {"files": ["qr", "taskmgr_ui"], "taskmgr": []}
+EXTRA = {"files": ["qr", "taskmgr_ui"]}
 
 
 def package_modules(app):
