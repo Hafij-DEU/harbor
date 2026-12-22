@@ -1,0 +1,98 @@
+"""Task Manager must stay responsive when one app has thousands of processes."""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+from harbor import taskmgr_model as tm  # noqa: E402
+from harbor import taskmgr_proc as tp  # noqa: E402
+from harbor import taskmgr_whats_new as wn  # noqa: E402
+from harbor.taskmgr import next_delay  # noqa: E402
+
+APPS = [{"id": "org.big.App", "name": "Big", "icon": None, "visible": True,
+         "wmclass": "", "exec": "/usr/bin/bigapp"}]
+
+
+def procs(n):
+    out = {}
+    for pid in range(100, 100 + n):
+        p = tp.Proc(tp.Stat(pid, "bash", "S", 1, 0, 0, 0, 0, 1, pid, 10), 0.0)
+        p.uid = os.getuid()
+        p.exe = "/usr/bin/bigapp" if pid == 100 else "/usr/bin/bash"
+        p.cgroup = ("/user.slice/user-1000.slice/user@1000.service/app.slice/"
+                    "app-other-5.scope")
+        p.app, p.unit = tp.app_of_cgroup(p.cgroup)
+        out[pid] = p
+    return out
+
+
+def test_unit_is_resolved_once_per_update():
+    lookup = tm.AppLookup(APPS)
+    calls = []
+    real = lookup.resolve
+    lookup.resolve = lambda app, exes=(): (calls.append(1), real(app, exes))[1]
+    models = tm.ProcModels(lookup)
+    models.update(procs(500))
+    assert len(calls) == 1
+    # any executable of the unit may still name the app
+    assert [c.name for (g, _k), c in models.containers.items() if g == "apps"] == ["Big"]
+
+
+def test_thousands_of_processes_update_quickly():
+    models = tm.ProcModels(tm.AppLookup(APPS))
+    ps = procs(5000)
+    models.update(ps)
+    t = time.monotonic()
+    models.update(ps)
+    assert time.monotonic() - t < 2
+
+
+def test_slow_refresh_leaves_time_to_draw():
+    assert next_delay(1000, 100) == 900
+    assert next_delay(1000, 10000) == 20000
+    assert next_delay(500, 499) >= 499
+
+
+def test_whats_new_state():
+    s = {"last_seen_version": "0.4.1", "first_launch": {"0.4.1": 1}}
+    rel = [["0.4.3", "2026-12-22", []]]
+    assert wn.pending(s, rel)
+    wn.mark_seen(s, "0.4.3", now=1000)
+    assert not wn.pending(s, rel)
+    wn.mark_seen(s, "0.4.3", now=5000)
+    assert s["first_launch"]["0.4.3"] == 1000
+    assert wn.is_new(s, "0.4.3", now=1000 + 3 * 86400 - 1)
+    assert not wn.is_new(s, "0.4.3", now=1000 + 3 * 86400)
+    assert 1 <= len(wn.load_releases()) <= 4
+
+
+def test_background_filter_says_what_it_shows():
+    from harbor.taskmgr_pages import background_note
+    assert background_note("app", 34, 285) == "Showing 34 apps only. 285 services hidden."
+    assert background_note("service", 1, 285) == "Showing 285 services only. 1 app hidden."
+    assert background_note("all", 34, 285) == "Showing 34 apps first, then 285 services below."
+
+
+def test_added_startup_app_can_be_removed_but_system_one_cannot(tmp_path):
+    from harbor import taskmgr_store as ts
+    user, system = tmp_path / "user", tmp_path / "system"
+    system.mkdir()
+    text = "[Desktop Entry]\nType=Application\nName=%s\nExec=true\n"
+    (tmp_path / "mine.desktop").write_text(text % "Mine")
+    (system / "sys.desktop").write_text(text % "Sys")
+    ts.add_autostart(str(tmp_path / "mine.desktop"), "mine.desktop", str(user))
+    rows = {e["id"]: e for e in ts.list_autostart(str(user), [str(system)])}
+    assert ts.can_remove_autostart(rows["mine.desktop"])
+    assert not ts.can_remove_autostart(rows["sys.desktop"])
+    ts.set_autostart_enabled(rows["sys.desktop"], False, str(user))
+    rows = {e["id"]: e for e in ts.list_autostart(str(user), [str(system)])}
+    assert not ts.can_remove_autostart(rows["sys.desktop"])
+
+
+def test_background_remove_rules():
+    from harbor.taskmgr_pages import background_removable as r
+    assert r({"pinned": True}, "Running")
+    assert r({"remembered": True}, "Not running")
+    assert not r({"remembered": True}, "Running")
+    assert not r({}, "Not running")

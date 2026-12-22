@@ -36,7 +36,7 @@ control() {   # app version stage
  locations (FTP, SFTP, SMB, WebDAV) and Share over Wi-Fi with a PIN.
  Delete moves to the trash; permanent delete asks first."
     else
-        depends="libgtk-4-1 (>= 4.14), libadwaita-1-0 (>= 1.7), libcairo2, libglib2.0-0t64, libpango-1.0-0, libc6 (>= $glibc), libgcc-s1, libglib2.0-bin, systemd, xdg-utils, util-linux, coreutils"
+        depends="$depends, libc6 (>= $glibc), libglib2.0-bin, systemd, xdg-utils, util-linux, coreutils"
         recommends="pkexec, network-manager, zram-tools, libnotify-bin"
         desc="Windows 11-style Task Manager for GNOME
  Harbor Task Manager: processes grouped by app with End task and
@@ -71,10 +71,20 @@ build() {
     chmod 755 "$stage"
     if [ "$a" = taskmgr ]; then
         arch=$(dpkg --print-architecture)
-        bash taskmgr/cargo.sh build --locked --release --manifest-path taskmgr/Cargo.toml --bins
+        cargo build --release --manifest-path taskmgr-core-rs/Cargo.toml
+        bash taskmgr/cargo.sh build --locked --release --manifest-path taskmgr/Cargo.toml --bin harbor-swap --bin harbor-process
         native="${CARGO_TARGET_DIR:-taskmgr/target}/release"
-        glibc=$(objdump -T "$native/harbor-taskmgr" "$native/harbor-swap" "$native/harbor-process" | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -1 | cut -d_ -f2)
-        install -Dm755 "$native/harbor-taskmgr" "$stage/usr/bin/harbor-taskmgr"
+        glibc=$(objdump -T taskmgr-core-rs/target/release/libharbor_taskmgr_core.so "$native/harbor-swap" "$native/harbor-process" | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -1 | cut -d_ -f2)
+        lib="$stage/usr/lib/harbor-$a/harbor"
+        for f in src/harbor/common.py src/harbor/planner_glass.py src/harbor/"$a".py src/harbor/"$a"_*.py; do
+            [ -f "$f" ] && install -Dm644 "$f" "$lib/$(basename "$f")"
+        done
+        sed "s/^VERSION = .*/VERSION = \"$v\"/" src/harbor/__init__.py > "$lib/__init__.py"
+        chmod 644 "$lib/__init__.py"
+        install -Dm644 taskmgr-core-rs/target/release/libharbor_taskmgr_core.so \
+            "$stage/usr/lib/harbor-$a/libharbor_taskmgr_core.so"
+        install -Dm644 taskmgr/releases.json "$lib/data/taskmgr_releases.json"
+        install -Dm755 "bin/harbor-$a" "$stage/usr/bin/harbor-$a"
     else
         lib="$stage/usr/lib/harbor-$a/harbor"
         for f in src/harbor/common.py src/harbor/planner_glass.py src/harbor/"$a".py src/harbor/"$a"_*.py; do

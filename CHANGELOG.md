@@ -1,3 +1,22 @@
+## Harbor Task Manager 0.4.5
+
+- Remove an app you added to **Startup apps**, with the **Remove** button or a right-click.
+- Right-click an app in **Background apps** to remove it, end it or manage it in Startup apps.
+- A calmer, neutral background, and a title bar that blends into the window.
+- An app no longer appears twice in **Background apps**.
+- **Remove** in Background apps no longer claims to remove a running tray app that stays in the list.
+
+## Harbor Task Manager 0.4.4
+
+- **Background apps** now says how many apps and services are shown or hidden, so you can see what each filter does.
+- Changing the Background apps filter goes back to the top of the list instead of jumping to the middle.
+
+## Harbor Task Manager 0.4.3
+
+- Task Manager opens even when an app is running thousands of processes. Before, the window could stay invisible while using a full CPU core.
+- Refreshing is much faster when an app has many processes, and slows itself down on a busy system instead of freezing the window.
+- **What’s new** is back. Open it anytime from **Settings → About**.
+
 ## Harbor Files 0.5.64
 
 - **What’s new** opens after an update and can be reopened from the menu. It lists the current and four recent releases.

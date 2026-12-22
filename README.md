@@ -28,7 +28,7 @@ They follow your GNOME light/dark mode and accent colour, and they edit the real
 | | App | What it is | Stack | Guide |
 | :-: | --- | --- | --- | --- |
 | <img src="data/icons/io.github.hafij_deu.Harbor.Files.svg" width="40"> | **Harbor Files** | File manager with tabs, a ribbon or command bar, previews, folder colours, an icon for every file type, 7-Zip, network places and Share over Wi-Fi. | Python · GTK 4 | [docs/files.md](docs/files.md) |
-| <img src="data/icons/io.github.hafij_deu.Harbor.TaskManager.svg" width="40"> | **Harbor Task Manager** | Processes, live performance graphs, Memory Sweep, startup apps, services and memory tuning (zram, swap, zswap). | GTK 4 · Rust | [docs/taskmgr.md](docs/taskmgr.md) |
+| <img src="data/icons/io.github.hafij_deu.Harbor.TaskManager.svg" width="40"> | **Harbor Task Manager** | Processes, live performance graphs, Memory Sweep, startup apps, services and memory tuning (zram, swap, zswap). | GTK 4 · Python + Rust | [docs/taskmgr.md](docs/taskmgr.md) |
 | <img src="settings/assets/win11-settings.svg" width="40"> | **Harbor Settings** | Settings app that edits the real system: display, sound, network, Bluetooth, apps, updates, desktop and GNOME extensions. | Rust · egui | [settings/README.md](settings/README.md) |
 | <img src="android/app/src/main/res/drawable-nodpi/ic_launcher_art.png" width="40"> | **Harbor Files for Android** | Phone file manager with a Recent feed, categories, an FTP server and a one-scan link to the PC. | Java · Android 10+ | [android/README.md](android/README.md) |
 
@@ -97,7 +97,7 @@ tools/shot.sh files shot.png   # screenshot in a private headless GNOME Shell
 
 ```text
 src/harbor/      Files interface (Python, GTK 4, libadwaita)
-taskmgr/         Task Manager UI, sampler and polkit helpers (Rust, GTK 4, libadwaita)
+taskmgr/         Task Manager polkit helpers and release notes (Rust); the UI is in src/harbor
 data/            desktop files, polkit policy, bundled harbor-* icon set
 settings/        Harbor Settings (Rust, eframe/egui)
 android/         Harbor Files for Android (Gradle)

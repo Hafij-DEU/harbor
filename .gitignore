@@ -7,3 +7,6 @@ src/harbor/settings*.py
 tests/test_settings.py
 # Reference screenshots of a third-party OS, local only.
 docs/reference/
+# Rust build output.
+taskmgr-core-rs/target/
+files-core-rs/target/

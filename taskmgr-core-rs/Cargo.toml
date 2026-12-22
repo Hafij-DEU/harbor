@@ -1,0 +1,14 @@
+[package]
+name = "harbor-taskmgr-core"
+version = "0.1.0"
+edition = "2021"
+description = "Native Rust /proc scanning hot-path engine for Harbor Task Manager"
+
+[lib]
+name = "harbor_taskmgr_core"
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = "symbols"
