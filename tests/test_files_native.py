@@ -89,4 +89,19 @@ def test_whats_new_shows_last_4_updates():
     from harbor import files_whats_new as wn
     recent = wn.recent_releases()
     assert len(recent) == 4
-    assert recent[0][0] == wn.VERSION == "0.6.3"
+    assert recent[0][0] == wn.VERSION
+    assert all(kind in ("New", "Improved", "Fixed", "Removed") for r in recent for kind, _ in r[2])
+
+
+def test_whats_new_tags_last_3_days_from_first_launch():
+    from harbor import files_whats_new as wn
+
+    class S(dict):
+        def set(self, k, v):
+            self[k] = v
+    s, day = S(first_launch={"version": "0.0.1", "time": 5}), 86400
+    wn.note_launch(s, now=1000)
+    assert s["first_launch"] == {"version": wn.VERSION, "time": 1000}
+    wn.note_launch(s, now=1000 + day)            # later launches keep the first time
+    assert wn.badge_seconds_remaining(1000 + 2 * day) == day
+    assert wn.badge_seconds_remaining(1000 + 3 * day) == 0

@@ -74,3 +74,14 @@ def test_planner_choice_keeps_lumina_options(tmp_path, monkeypatch):
     assert spec["style"] == "PLANNER" and spec["lumina"] == "COLOURFUL"
     assert spec["lumina-colours"] == "OCEAN"
     assert not list((tmp_path / "harbor").glob("*.tmp"))       # atomic write left no temp file
+
+
+def test_files_calm_css_is_opaque():
+    """Files' Lumina panels are solid colours: see-through ones break screenshots."""
+    import re
+    from harbor import common
+    for dark in (False, True):
+        css = common.files_calm_css(dark)
+        page = re.search(r"window\.hb-window \{ background-color: (\S+);", css).group(1)
+        pane = re.search(r"\.hbf-pane \{\s*background-color: (\S+);|hbf-custom \.hbf-pane,\s*window[^{]*\{\s*background-color: (\S+);", css)
+        assert page.startswith("#") and (pane.group(1) or pane.group(2)).startswith("#")

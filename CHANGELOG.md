@@ -1,3 +1,10 @@
+## Harbor Files 0.6.4
+
+- A calmer look with Lumina Glass: a soft pearl window with near-white panels instead of the pink wash. Your accent colour stays on selections, buttons and drive bars.
+- The open tab is easy to spot: a raised tab with an accent line and a bold title. Other tabs step back.
+- Panels are now fully solid, to stop cyan and green patches in screenshots of the window.
+- What’s new shows release dates, labels each change and keeps the NEW tag for 3 days after you first open an update.
+
 ## Harbor Task Manager 0.4.7
 
 - Enable or disable each of your apps in **Background apps**. **Disable** closes the app and stops it from starting when you sign in.

@@ -423,6 +423,50 @@ progressbar.hbf-bar:not(.hbf-bar-mid):not(.hbf-bar-warn) progress {{ background-
 """ + _files_ribbon_css(t, dark) + (_lumina_colour_css(t) if colourful else "")
 
 
+def files_calm_css(dark):
+    """Files under Lumina: a soft pearl page with near-white panels instead of the
+    colour wash. The accent stays on selections, buttons, bars and the active tab.
+
+    Every panel is opaque on purpose. Stacked see-through layers leave the window
+    a few steps short of fully opaque, and screenshots of near-white, almost
+    opaque pixels overflow into cyan and green patches."""
+    page, panel, card, line, soft_line, hover, shadow = (
+        ("#1e1e20", "#262629", "#2d2d31", "rgba(255,255,255,0.09)", "rgba(255,255,255,0.06)",
+         "#333338", "rgba(0,0,0,0.35)")
+        if dark else
+        ("#f1f3f6", "#fbfbfd", "#ffffff", "rgba(30,34,50,0.10)", "rgba(30,34,50,0.07)",
+         "#f4f5f8", "rgba(30,34,50,0.10)"))
+    return f"""
+window.hb-window {{ background-color: {page}; background-image: none; }}
+window.hb-window > contents, window.hb-window .hbf-top, window.hb-window .hbf-titlebar,
+window.hb-window.hbf-custom .hbf-top, window.hb-window.hbf-custom .hbf-top .hbf-titlebar,
+window.hb-window.hbf-custom .hbf-top .hbf-navbar, window.hb-window.hbf-custom .hbf-body,
+window.hb-window.hbf-custom .hbf-status {{ background-color: transparent; background-image: none; }}
+window.hb-window .hbf-ribbon, window.hb-window.hbf-custom .hbf-ribbon {{ background-color: {panel};
+    background-image: none; box-shadow: 0 0 0 1px {soft_line}; }}
+window.hb-window .hbf-pane, window.hb-window.hbf-custom .hbf-pane,
+window.hb-window.hbf-custom .hbf-sidebar {{
+    background-color: {panel}; background-image: none; border: 1px solid {soft_line};
+    box-shadow: none; }}
+window.hb-window .hbf-sidebar {{ background-color: {panel}; }}
+window.hb-window toolbarview > .bottom-bar, window.hb-window .hb-statusbar,
+window.hb-window .hbf-statusbar {{ background-color: {panel}; background-image: none;
+    border: 1px solid {soft_line}; box-shadow: none; }}
+window.hb-window .hbf-pane-active {{ border-top-color: {soft_line}; }}
+window.hb-window .hbf-view, window.hb-window .hbf-page {{ background-color: transparent; }}
+window.hb-window .hbf-address, window.hb-window .hbf-address-box,
+window.hb-window searchentry.hb-search.hbf-search {{ background-color: {card}; background-image: none;
+    border: 1px solid {line}; box-shadow: none; }}
+window.hb-window flowbox.hbf-cards > flowboxchild {{ background-color: {card}; background-image: none;
+    border: 1px solid {line}; box-shadow: 0 1px 3px {shadow}; }}
+window.hb-window flowbox.hbf-cards > flowboxchild:hover {{ background-color: {hover}; }}
+window.hb-window .hbf-titlebar tabbar tab:hover {{ background-color: alpha(currentColor, 0.05); }}
+window.hb-window .hbf-titlebar tabbar tab:selected,
+window.hb-window .hbf-titlebar tabbar tab:selected:hover {{ background-color: {card};
+    background-image: none; }}
+"""
+
+
 def _files_ribbon_css(t, dark):
     """Files' ribbon under Lumina: a solid, calm panel (white, or the usual dark)
     with only a hint of the hue; the glass and tint stay on the rest of the window."""
@@ -637,8 +681,10 @@ class _Theme:
         for tmpl in self.extra:
             css += tmpl.substitute(pal)
         css += glass_css(spec, self.dark, see)
-        self.provider.load_from_string(css)
         planner = spec.get("effect") != "OFF" and spec.get("style") == "PLANNER"
+        if planner and self.app == "files" and not see:
+            css += files_calm_css(self.dark)
+        self.provider.load_from_string(css)
         if planner != self.planner:
             self.planner = planner
             for cb in list(self.on_planner):

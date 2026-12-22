@@ -1,0 +1,6 @@
+[
+ ["0.6.4", "2026-12-23", [["Improved", "A calmer look with Lumina Glass: a soft pearl window with near-white panels instead of the pink wash. Your accent colour stays on selections, buttons and drive bars."], ["Improved", "The open tab is easy to spot: a raised tab with an accent line and a bold title. Other tabs step back."], ["Fixed", "Panels are now fully solid, to stop cyan and green patches in screenshots of the window."], ["Improved", "What’s new shows release dates, labels each change and keeps the NEW tag for 3 days after you first open an update."]]],
+ ["0.6.3", "2026-12-16", [["Improved", "Google Drive, MeshDrop and network folders open faster by skipping slow checks of each file."]]],
+ ["0.6.2", "2026-12-16", [["Fixed", "Google Drive, MeshDrop and network mounts stay under Network in the sidebar instead of jumping to This PC."], ["Fixed", "Opening Google Drive or a remote location no longer takes two clicks."]]],
+ ["0.6.1", "2026-12-16", [["Fixed", "A crash when opening drives while folder sizes were being counted."]]]
+]

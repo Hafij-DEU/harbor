@@ -511,6 +511,15 @@ window.hbf-compact .hbf-cmdbar button.hb-tool, window.hbf-compact .hbf-cmdbar me
 window.hbf-compact .hbf-navbar { padding: 3px 10px; }
 .hbf-dot-free { background: alpha(currentColor, 0.15); }
 .hbf-dot-total { background: alpha(currentColor, 0.45); }
+
+/* The open tab, in every design: raised, an accent line on top, bold title;
+   the other tabs step back */
+window.hb-window .hbf-titlebar tabbar tab:selected,
+window.hb-window .hbf-titlebar tabbar tab:selected:hover {
+    box-shadow: inset 0 3px var(--accent-bg-color), 0 0 0 1px alpha(currentColor, 0.09); }
+window.hb-window .hbf-titlebar tabbar tab:selected .tab-title { font-weight: 700; }
+window.hb-window .hbf-titlebar tabbar tab:not(:selected) { opacity: 0.68; }
+window.hb-window .hbf-titlebar tabbar tab:not(:selected):hover { opacity: 1; }
 """
 
 
@@ -2901,6 +2910,8 @@ class App(Adw.Application):
         Adw.Application.do_shutdown(self)
 
     def new_window(self, locations=None):
+        from .files_whats_new import note_launch
+        note_launch(self.settings)      # before the menus: they show the NEW tag
         win = FilesWindow(self, locations)
         win.present()
         if not getattr(self, "_new_badge_timer", None):
