@@ -55,9 +55,9 @@ impl App {
     }
 
     pub(crate) fn handle_shortcuts(&mut self, ctx: &Context) {
-        // The welcome guide handles its own keys (Esc closes it), and a
+        // The welcome guide and What's new handle Esc themselves, and a
         // Keyboard Manager key box takes the next key press itself.
-        if self.welcome.is_some() || self.keyboard.wants_keys() {
+        if self.welcome.is_some() || self.whats_new.is_some() || self.keyboard.wants_keys() {
             return;
         }
         let (escape, find) = ctx.input(|i| {

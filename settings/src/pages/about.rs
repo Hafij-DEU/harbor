@@ -62,6 +62,10 @@ pub fn about(app: &mut App, ui: &mut Ui) {
                 ),
             ),
             ("Uptime".to_owned(), app.info.uptime.clone()),
+            (
+                "Harbor Settings".to_owned(),
+                env!("CARGO_PKG_VERSION").to_owned(),
+            ),
         ];
         for (index, (label, value)) in specs.iter().enumerate() {
             if index > 0 {
@@ -80,6 +84,9 @@ pub fn about(app: &mut App, ui: &mut Ui) {
         if widgets::ghost_button(ui, &pal, "Copy specs", Some(Icon::Copy)).clicked() {
             ui.ctx().copy_text(app.info.summary());
             app.notify("Specifications copied to the clipboard");
+        }
+        if widgets::ghost_button(ui, &pal, "What's new", None).clicked() {
+            app.whats_new = Some(crate::whats_new::open());
         }
     });
 }

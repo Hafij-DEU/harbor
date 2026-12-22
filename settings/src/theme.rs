@@ -126,6 +126,11 @@ pub struct Glass {
     pub lumina_colour: [u8; 3],
     /// Percent, 20-100.
     pub lumina_intensity: u8,
+    /// Fusion Desk's Blush switch: see-through frosted glass on the desktop,
+    /// with every style and colour set. Desktop only: not in the glass files.
+    pub blush: bool,
+    /// Percent, 0-100: how much blurred wallpaper Blush lets through.
+    pub blush_see_through: u8,
 }
 
 impl Default for Glass {
@@ -150,6 +155,8 @@ impl Default for Glass {
             lumina_colours: LuminaColours::Aurora,
             lumina_colour: [0x8b, 0x5c, 0xf6],
             lumina_intensity: 70,
+            blush: false,
+            blush_see_through: 70,
         }
     }
 }
@@ -174,6 +181,8 @@ impl Glass {
         lumina_colours: LuminaColours::Aurora,
         lumina_colour: [0x8b, 0x5c, 0xf6],
         lumina_intensity: 70,
+        blush: false,
+        blush_see_through: 70,
     };
 
     /// Fusion Desk key names, in the order they are written.
@@ -202,6 +211,27 @@ impl Glass {
         "glass-lumina-colour",
         "glass-lumina-intensity",
     ];
+
+    /// Fusion Desk's own keys (v70+): written to it best effort, never to
+    /// Harbor's glass files.
+    pub const DESKTOP_KEYS: [&'static str; 2] = ["glass-blush", "glass-see-through"];
+
+    /// Blush is on: its switch, or the older Blush colour choice.
+    pub fn blush_on(&self) -> bool {
+        self.blush
+            || (self.style == GlassStyle::Planner
+                && self.lumina == LuminaStyle::Colourful
+                && self.lumina_colours == LuminaColours::Blush)
+    }
+
+    /// Turn Blush on or off and keep the Lumina colours. The older Blush
+    /// colour choice becomes the system accent when Blush is turned off.
+    pub fn set_blush(&mut self, on: bool) {
+        self.blush = on;
+        if !on && self.lumina_colours == LuminaColours::Blush {
+            self.lumina_colours = LuminaColours::Accent;
+        }
+    }
 
     /// Lumina's three colours for Colourful (None = Calm). `accent` is the
     /// GNOME accent colour for the System accent choice.
@@ -261,6 +291,8 @@ impl Glass {
                 quote(&format!("#{r:02x}{g:02x}{b:02x}"))
             }
             "glass-lumina-intensity" => self.lumina_intensity.to_string(),
+            "glass-blush" => self.blush.to_string(),
+            "glass-see-through" => self.blush_see_through.to_string(),
             _ => String::new(),
         }
     }
@@ -301,6 +333,8 @@ impl Glass {
                     .map(|n| [(n >> 16) as u8, (n >> 8) as u8, n as u8]),
             ),
             "lumina-intensity" => put(&mut self.lumina_intensity, number(20, 100)),
+            "blush" => put(&mut self.blush, flag()),
+            "see-through" => put(&mut self.blush_see_through, number(0, 100)),
             "style-strength" => put(&mut self.style_strength, number(0, 200)),
             "shine-strength" => put(&mut self.shine_strength, number(0, 200)),
             "rim-strength" => put(&mut self.rim_strength, number(0, 200)),

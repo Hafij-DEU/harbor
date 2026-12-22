@@ -82,13 +82,18 @@ impl Welcome {
 }
 
 fn marker() -> std::path::PathBuf {
+    config_file("onboarded")
+}
+
+/// A file in the app's own config folder.
+pub fn config_file(name: &str) -> std::path::PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
             std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config")
         });
-    base.join("win11-settings").join("onboarded")
+    base.join("win11-settings").join(name)
 }
 
 /// Whether to open the guide at start: first run only, never in screenshot

@@ -74,7 +74,12 @@ pub fn set_fusion_glass(glass: &crate::theme::Glass) -> bool {
     if extra.is_empty() {
         return false;
     }
-    let keys = || Glass::KEYS.iter().chain(Glass::LUMINA_KEYS.iter());
+    let keys = || {
+        Glass::KEYS
+            .iter()
+            .chain(Glass::LUMINA_KEYS.iter())
+            .chain(Glass::DESKTOP_KEYS.iter())
+    };
     let batch: String = std::iter::once("[/]\n".to_owned())
         .chain(keys().map(|k| format!("{k}={}\n", glass.get(k))))
         .collect();
@@ -93,8 +98,9 @@ pub fn set_fusion_glass(glass: &crate::theme::Glass) -> bool {
         ok
     };
     let ok = Glass::KEYS.iter().all(|key| set(key));
-    // Fusion Desk before v49 has no Lumina settings: those may fail
-    for key in Glass::LUMINA_KEYS {
+    // Fusion Desk before v49 has no Lumina settings and before v70 no Blush
+    // switch: those may fail
+    for key in Glass::LUMINA_KEYS.iter().chain(Glass::DESKTOP_KEYS.iter()) {
         set(key);
     }
     ok

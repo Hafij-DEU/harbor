@@ -365,13 +365,10 @@ pub(crate) enum Choice {
 /// whole desktop ("Global"), for every Harbor app, and for each app. A
 /// scope can follow the one above it or have its own values.
 /// Ready-made glass looks (Settings › Personalisation › Glass effects).
-pub(crate) const GLASS_PRESETS: [(&str, &str); 6] = [
+pub(crate) const GLASS_PRESETS: [(&str, &str); 5] = [
     // Daily Routine Planner look (PLANNER-SPEC.md): violet glass cards on a
     // lavender backdrop, indigo accent; opacity 100 keeps windows solid.
     ("Lumina Glass", "effect=STRONG,material=GLASS,style=PLANNER,opacity=100,rim=true,glare=false,shadow=true,light-follows=false,style-strength=100,shine-strength=60,rim-strength=100,glare-strength=100,shadow-strength=100,light-strength=100"),
-    // Lumina Blush: see-through frosted glass over the wallpaper (Fusion
-    // Desk paints it as a thin white veil on a blur), rose accent.
-    ("Blush Glass", "effect=STRONG,material=GLASS,style=PLANNER,opacity=100,rim=true,glare=false,shadow=true,light-follows=false,style-strength=100,shine-strength=60,rim-strength=100,glare-strength=100,shadow-strength=100,light-strength=100,lumina=COLOURFUL,lumina-colours=BLUSH"),
     // The owner's Fusion Desk setup of 2026-11-19.
     // Only presets that keep Lumina / Blush glass readable in apps.
     ("Fusion Desk", "effect=SOFT,material=GLOSS,style=FROSTED,opacity=40,rim=true,glare=true,shadow=false,light-follows=false,style-strength=100,shine-strength=100,rim-strength=100,glare-strength=100,shadow-strength=100,light-strength=100"),
@@ -469,29 +466,22 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                             Some((t, m)) => (t, Some(m == "dark")),
                             None => (full, None),
                         };
-                        // a preset keeps the Lumina options (style, colours),
-                        // except one that names its own (Blush Glass)
-                        let preset = if text.contains("lumina=") {
-                            crate::theme::Glass::from_text(text)
-                        } else {
-                            crate::theme::Glass {
-                                lumina: values.lumina,
-                                lumina_colours: values.lumina_colours,
-                                lumina_colour: values.lumina_colour,
-                                lumina_intensity: values.lumina_intensity,
-                                ..crate::theme::Glass::from_text(text)
-                            }
+                        // a preset keeps the Lumina options (style, colours)
+                        // and the Blush switch
+                        let preset = crate::theme::Glass {
+                            lumina: values.lumina,
+                            lumina_colours: values.lumina_colours,
+                            lumina_colour: values.lumina_colour,
+                            lumina_intensity: values.lumina_intensity,
+                            blush: values.blush,
+                            blush_see_through: values.blush_see_through,
+                            ..crate::theme::Glass::from_text(text)
                         };
                         // Lumina Glass stays lit while its style is on, even
                         // after fine-tuning, so its options card below has a parent
-                        let blush = |g: &crate::theme::Glass| {
-                            g.lumina == crate::theme::LuminaStyle::Colourful
-                                && g.lumina_colours == crate::theme::LuminaColours::Blush
-                        };
                         let on = if preset.style == GlassStyle::Planner {
                             values.on()
                                 && values.style == GlassStyle::Planner
-                                && blush(&values) == text.contains("lumina=")
                                 && scheme.map_or(true, |d| d == dark_now)
                         } else {
                             values.to_text() == preset.to_text()
@@ -521,6 +511,40 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                 },
             );
         });
+        if values.on() && scope == GlassScope::Global {
+            // Blush: one switch for every glass style and colour set
+            spacer(ui, 10.0);
+            widgets::card(ui, pal, |ui| {
+                let mut blush = values.blush_on();
+                if widgets::row(
+                    ui,
+                    pal,
+                    pal.accent,
+                    Icon::Sparkle,
+                    "Blush",
+                    "See-through frosted taskbar, menus and panels, with any style and colours",
+                    Right::Switch(&mut blush),
+                )
+                .toggled
+                {
+                    values.set_blush(blush);
+                }
+                if blush {
+                    widgets::divider(ui, pal);
+                    let mut t = values.blush_see_through as f32 / 100.0;
+                    if slider_row(
+                        ui,
+                        pal,
+                        Icon::Sparkle,
+                        "See-through",
+                        format!("{} %", values.blush_see_through),
+                        &mut t,
+                    ) {
+                        values.blush_see_through = (t * 20.0).round() as u8 * 5;
+                    }
+                }
+            });
+        }
         if values.on() && values.style == crate::theme::GlassStyle::Planner {
             // Lumina's own options, global or per app like every glass value
             spacer(ui, 10.0);

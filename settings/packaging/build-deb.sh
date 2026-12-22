@@ -21,6 +21,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
+TARGET=${CARGO_TARGET_DIR:-target}
 cargo build --release
 
 mkdir -p \
@@ -32,10 +33,10 @@ mkdir -p \
     "$STAGE/usr/lib/systemd/system" \
     "$STAGE/usr/share/polkit-1/actions"
 
-install -m 0755 target/release/win11-settings "$STAGE/usr/local/bin/win11-settings"
+install -m 0755 "$TARGET"/release/win11-settings "$STAGE/usr/local/bin/win11-settings"
 # Keyboard Manager: root service, its pkexec helper and polkit action
 # (how they fit together: src/keyboard/mod.rs).
-install -m 0755 target/release/harbor-keyboardd "$STAGE/usr/local/lib/win11-settings/harbor-keyboardd"
+install -m 0755 "$TARGET"/release/harbor-keyboardd "$STAGE/usr/local/lib/win11-settings/harbor-keyboardd"
 install -m 0755 packaging/keyboard/harbor-keyboard-apply \
     "$STAGE/usr/local/lib/win11-settings/harbor-keyboard-apply"
 install -m 0755 packaging/harbor-face \

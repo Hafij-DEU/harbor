@@ -145,6 +145,7 @@ pub struct App {
     pub activity_log_open: bool,
 
     pub welcome: Option<crate::welcome::Welcome>,
+    pub whats_new: Option<crate::whats_new::WhatsNew>,
     pub desk: crate::desktop::State,
     screenshot_path: Option<String>,
     screenshot_requested: bool,
@@ -367,6 +368,7 @@ impl App {
             activity: Vec::new(),
             activity_log_open: false,
             welcome: None,
+            whats_new: None,
             desk: Default::default(),
             screenshot_path: std::env::var("WIN11_SETTINGS_SCREENSHOT").ok(),
             screenshot_requested: false,
@@ -385,6 +387,7 @@ impl App {
         if crate::welcome::show_at_start() {
             app.welcome = Some(crate::welcome::Welcome::new(&app));
         }
+        app.whats_new = crate::whats_new::at_start(app.welcome.is_some());
         app.start_home_usage();
         app.load_photo(None);
         if std::env::var("WIN11_SETTINGS_SCREENSHOT").is_err() {

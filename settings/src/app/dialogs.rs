@@ -315,6 +315,7 @@ impl App {
         self.cleaner_dialog(ctx, pal);
         self.confirm_dialog(ctx, pal);
         crate::welcome::show(self, ctx, pal);
+        crate::whats_new::show(self, ctx, pal);
     }
 
     pub(crate) fn wifi_dialog(&mut self, ctx: &Context, pal: &Palette) {

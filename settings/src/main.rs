@@ -30,6 +30,7 @@ mod security;
 mod system;
 mod theme;
 mod welcome;
+mod whats_new;
 mod widgets;
 
 use eframe::egui;
