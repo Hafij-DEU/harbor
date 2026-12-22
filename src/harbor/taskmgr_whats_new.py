@@ -26,7 +26,19 @@ CSS = """
 _css_loaded = False
 
 
+_releases = None
+
+
 def load_releases():
+    """The releases that belong to the running code: read once, because an
+    update replaces the file while an old version may still be running."""
+    global _releases
+    if _releases is None:
+        _releases = _read_releases()
+    return _releases
+
+
+def _read_releases():
     """[(version, date, [(kind, text), ...]), ...], newest first."""
     for path in _PATHS:
         try:

@@ -1,3 +1,16 @@
+## Harbor Task Manager 0.4.7
+
+- Enable or disable each of your apps in **Background apps**. **Disable** closes the app and stops it from starting when you sign in.
+- Your apps are listed apart from system apps, which are protected so you cannot stop them by accident.
+- Services were missing from **Background apps** when a startup entry belonged to an app that is no longer installed.
+- **Startup apps** shows the real name of system entries that are turned off, instead of "off".
+
+## Harbor Task Manager 0.4.6
+
+- After an update, opening Task Manager starts the new version. Before, a copy in the background kept showing the old one.
+- Turn off running in the background from **Background apps** or the tray icon menu.
+- If the window is open during an update, a **Restart** button appears.
+
 ## Harbor Task Manager 0.4.5
 
 - Remove an app you added to **Startup apps**, with the **Remove** button or a right-click.

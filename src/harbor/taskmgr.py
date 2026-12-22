@@ -37,6 +37,29 @@ NAV = [
 PAGE_KEYS = [k for k, _l, _i in NAV] + ["settings"]
 
 
+def _code_stamp():
+    """Identity of the installed code; an update replaces these files."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    out = []
+    for name in ("__init__.py", "taskmgr.py"):
+        try:
+            st = os.stat(os.path.join(here, name))
+        except OSError:
+            return None  # in the middle of an update, or removed
+        out.append((st.st_ino, st.st_mtime_ns))
+    return tuple(out)
+
+
+_STARTED_WITH = _code_stamp()
+_SCRIPT = os.path.abspath(sys.argv[0])
+
+
+def was_updated():
+    """True when the files on disk are not the ones this process runs."""
+    now = _code_stamp()
+    return now is not None and _STARTED_WITH is not None and now != _STARTED_WITH
+
+
 def config_path(name):
     return os.path.join(GLib.get_user_config_dir(), "harbor", name)
 
@@ -951,9 +974,11 @@ class App(Adw.Application):
         self.history = ts.AppHistory(data_path("app-history.json"))
         self.proc_sampler = tp.ProcSampler()
         self.sys = tp.SystemSampler()
+        whats_new.load_releases()
         self.models = None
         self.timer = None
         self.interval = 0
+        self._restart_offered = False
         self.last_save = 0
         self.win = None
         self.last_mem_warning = -ms.NOTIFY_EVERY
@@ -983,6 +1008,24 @@ class App(Adw.Application):
         show = Gio.SimpleAction.new("show-page", GLib.VariantType.new("s"))
         show.connect("activate", self._show_page_action)
         self.add_action(show)
+        stop = Gio.SimpleAction.new("stop-background", None)
+        stop.connect("activate", lambda *_: self.stop_background())
+        self.add_action(stop)
+
+    def set_background(self, on):
+        """Run in background, from Settings or Background apps: keep both in step."""
+        self.settings["run_in_background"] = bool(on)
+        if self.win is not None:
+            for key in ("settings", "background"):
+                self.win.pages[key].background_switch.set_quiet(bool(on))
+
+    def stop_background(self):
+        """Tray menu: stay closed from now on, and quit when only the tray is left."""
+        self.set_background(False)
+        if self.win is None or not self.win.is_visible():
+            self._save_history(force=True)
+            self._stop_tray()
+            self.quit()
 
     def _load_calm(self):
         theme = common.THEME
@@ -997,6 +1040,10 @@ class App(Adw.Application):
         return 0
 
     def do_activate(self):
+        if self.win is not None and was_updated():
+            # opened again after an update: come back as the new version
+            GLib.timeout_add(100, self.restart)
+            return
         if self.win is None:
             self.win = TaskWindow(self)
             self.win.connect("close-request", self._on_close)
@@ -1014,6 +1061,27 @@ class App(Adw.Application):
         if whats_new.pending(self.settings):
             whats_new.show(self.win, self.settings)
         return False
+
+    def restart(self):
+        """Replace this process with the installed version, on the same page."""
+        self._save_history(force=True)
+        self._stop_tray()
+        page = self.win.current.key if self.win is not None and self.win.current else None
+        argv = [sys.executable, _SCRIPT] + (["--page", page] if page else [])
+        try:
+            os.execv(sys.executable, argv)
+        except OSError as e:
+            self.win.notify_toast("Could not restart: %s" % e.strerror)
+        return False
+
+    def _offer_restart(self):
+        """While the window is open, say once that an update is ready."""
+        if self._restart_offered or not was_updated():
+            return
+        self._restart_offered = True
+        toast = Adw.Toast(title="Task Manager was updated", button_label="Restart", timeout=0)
+        toast.connect("button-clicked", lambda *_: self.restart())
+        self.win.toast.add_toast(toast)
 
     def _start_tray(self):
         if getattr(self, "_tray_proc", None) is not None and self._tray_proc.poll() is None:
@@ -1127,6 +1195,7 @@ class App(Adw.Application):
         self._check_memory()
         if self.win is not None and self.win.is_visible():
             self.win.on_tick()
+            self._offer_restart()
         return True
 
     def _track_history(self):

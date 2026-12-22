@@ -1633,6 +1633,7 @@ class SettingsPage(Page):
         dd_speed = dropdown(["High (0.5 s)", "Normal (1 s)", "Low (4 s)", "Paused"],
                             speeds.index(st["interval"]) if st["interval"] in speeds else 1,
                             self._set_speed)
+        self.background_switch = switch(bool(st["run_in_background"]), self.app.set_background)
         body.append(section("General"))
         body.append(card_group(
             Card("Default start page", "The page Task Manager opens on",
@@ -1642,8 +1643,7 @@ class SettingsPage(Page):
             Card("Run in background",
                  "Closing the window hides it to the taskbar instead of quitting (Ctrl+Q quits)",
                  icon="view-restore-symbolic",
-                 suffix=switch(bool(st["run_in_background"]),
-                               lambda on: self._set("run_in_background", on))),
+                 suffix=self.background_switch),
         ))
         body.append(section("Other options"))
         body.append(card_group(
@@ -1752,19 +1752,34 @@ class SettingsPage(Page):
 # ------------------------------------------------------------- Background apps
 
 
-def background_note(kind, apps, services):
-    a = "%d app%s" % (apps, "" if apps == 1 else "s")
-    s = "%d service%s" % (services, "" if services == 1 else "s")
-    if kind == "app":
-        return "Showing %s only. %s hidden." % (a, s)
+# groups of the Background apps page, in the order of its dropdown
+BACKGROUND_GROUPS = ("mine", "system", "service", "all")
+
+
+def background_group(entry):
+    if entry["kind"] == "service":
+        return "service"
+    return "system" if entry.get("system") else "mine"
+
+
+def background_note(kind, mine, system, services):
+    if kind == "mine":
+        return ("%d of your apps. Disable closes an app and stops it from starting "
+                "when you sign in." % mine)
+    if kind == "system":
+        return "%d system apps your desktop needs. They are protected and cannot be changed here." \
+            % system
     if kind == "service":
-        return "Showing %s only. %s hidden." % (s, a)
-    return "Showing %s first, then %s below." % (a, s)
+        return "%d services. Stopping one can break other things." % services
+    return "%d of your apps, then %d system apps and %d services below." % (
+        mine, system, services)
 
 
 def background_removable(entry, status):
     """Apps added by hand can always be removed. A tray app that was listed
     automatically can be forgotten once it is not running."""
+    if entry.get("system"):
+        return False
     return bool(entry.get("pinned") or (entry.get("remembered") and status != "Running"))
 
 
@@ -1778,15 +1793,19 @@ class BackgroundAppsPage(Page):
         self.known_path = os.path.join(GLib.get_user_config_dir(), "harbor", "known-background-apps.json")
         self.store = Gio.ListStore(item_type=Item)
         self.query = ""
-        self.kind_filter = "all"  # "all", "app", "service"
+        self.kind_filter = "mine"  # one of BACKGROUND_GROUPS
         self.filter = Gtk.CustomFilter.new(self._match)
         sort = Gtk.SortListModel(model=Gtk.FilterListModel(model=self.store, filter=self.filter))
         sel = Gtk.SingleSelection(model=sort, autoselect=False, can_unselect=True)
         cols = [
             Col("name", "Name", lambda i: i.name, expand=True, kind="name",
-                sort=key_sorter(lambda i: (0 if i.entry["kind"] == "app" else 1, i.name.lower()))),
+                sort=key_sorter(lambda i: (BACKGROUND_GROUPS.index(background_group(i.entry)),
+                                           i.name.lower()))),
             Col("type", "Type", lambda i: i.entry["type_label"], width=150,
                 sort=key_sorter(lambda i: (0 if i.entry["kind"] == "app" else 1, i.entry["type_label"]))),
+            Col("allowed", "Background", self._allowed_text, width=110,
+                dim=lambda i: self._allowed_text(i) != "Enabled",
+                sort=key_sorter(self._allowed_text)),
             Col("status", "State", lambda i: i.status, width=110,
                 dim=lambda i: i.status == "Not running",
                 sort=key_sorter(lambda i: i.status)),
@@ -1796,7 +1815,7 @@ class BackgroundAppsPage(Page):
         self.table = Table(sel, cols, on_menu=self._menu)
         group = Gio.SimpleActionGroup()
         for name, fn in (("remove", self._remove), ("end", self._end_selected),
-                         ("startup", self._manage_startup)):
+                         ("toggle", self._toggle_allowed), ("startup", self._manage_startup)):
             a = Gio.SimpleAction.new(name, None)
             a.connect("activate", lambda *_a, f=fn: f())
             group.add_action(a)
@@ -1809,10 +1828,22 @@ class BackgroundAppsPage(Page):
             "hb-tm-sub", margin_start=20, margin_bottom=6,
         )
         self.box.append(self.note)
+        own = Gtk.Box(spacing=12, margin_start=20, margin_end=20, margin_top=4, margin_bottom=8)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
+        text.append(label("Keep Task Manager running in background"))
+        text.append(label("Off: closing the window quits Task Manager", "hb-tm-sub"))
+        own.append(text)
+        self.background_switch = switch(bool(self.app.settings["run_in_background"]),
+                                        self.app.set_background)
+        own.append(self.background_switch)
+        self.box.append(own)
         self.box.append(self.table.scroller)
-        self.kind_dd = dropdown(["All", "Apps only", "Services only"], 0, self._set_kind)
+        self.kind_dd = dropdown(["My apps", "System apps", "Services", "All"], 0, self._set_kind)
         self.actions.append(self.kind_dd)
         self.actions.append(tool_button("list-add-symbolic", "Add background app", self._add))
+        self.allow_btn = tool_button("media-playback-stop-symbolic", "Disable",
+                                     self._toggle_allowed)
+        self.actions.append(self.allow_btn)
         self.remove_btn = tool_button("list-remove-symbolic", "Remove", self._remove)
         self.actions.append(self.remove_btn)
         self.quit_btn = tool_button("process-stop-symbolic", "End", self._end_selected)
@@ -1822,7 +1853,7 @@ class BackgroundAppsPage(Page):
         self._sync()
 
     def _match(self, i, *_):
-        if self.kind_filter != "all" and i.entry.get("kind") != self.kind_filter:
+        if self.kind_filter not in ("all", background_group(i.entry)):
             return False
         if not self.query:
             return True
@@ -1831,7 +1862,7 @@ class BackgroundAppsPage(Page):
                 or self.query in i.entry.get("detail", "").lower())
 
     def _set_kind(self, idx):
-        self.kind_filter = ("all", "app", "service")[idx]
+        self.kind_filter = BACKGROUND_GROUPS[idx]
         self.filter.changed(Gtk.FilterChange.DIFFERENT)
         self._update_note()
         GLib.idle_add(self._scroll_top)
@@ -1843,10 +1874,79 @@ class BackgroundAppsPage(Page):
         return False
 
     def _update_note(self):
-        """Say what is listed: All starts with the same rows as Apps only."""
-        kinds = [self.store.get_item(i).entry["kind"] for i in range(self.store.get_n_items())]
-        self.note.set_label(background_note(self.kind_filter, kinds.count("app"),
-                                            kinds.count("service")))
+        groups = [background_group(self.store.get_item(i).entry)
+                  for i in range(self.store.get_n_items())]
+        self.note.set_label(background_note(self.kind_filter, groups.count("mine"),
+                                            groups.count("system"), groups.count("service")))
+
+    # ------------------------------------------------ enabled / disabled
+    @staticmethod
+    def _allowed_text(item):
+        group = background_group(item.entry)
+        if group == "service":
+            return "—"
+        if group == "system":
+            return "Protected"
+        return "Enabled" if item.entry["allowed"] else "Disabled"
+
+    def _load_disabled(self):
+        ids = ts.load_json(self.cfg_path, {}).get("disabled", [])
+        return {i for i in ids if isinstance(i, str)} if isinstance(ids, list) else set()
+
+    @staticmethod
+    def _autostart_entries():
+        user, system = autostart_dirs()
+        desktops = [d for d in os.environ.get("XDG_CURRENT_DESKTOP", "GNOME").split(":") if d]
+        return ts.list_autostart(user, system, desktops or ["GNOME"])
+
+    def _classify(self, rows, entries):
+        """Mark each app row as system or mine, and mine as enabled or disabled."""
+        disabled = self._load_disabled()
+        for it in rows:
+            e = it.entry
+            if e["kind"] != "app":
+                continue
+            auto = ts.find_autostart(entries, e["id"], it.name)
+            chosen = e.get("pinned") or e.get("remembered")
+            e["system"] = not chosen and (auto is None or bool(auto["system_path"]))
+            e["autostart"] = auto
+            # the startup entry decides when there is one, so this always
+            # agrees with Startup apps
+            e["allowed"] = auto["enabled"] if auto else e["id"] not in disabled
+
+    def _toggle_allowed(self):
+        it = self._selected()
+        if it is None or background_group(it.entry) != "mine":
+            return
+        if not it.entry["allowed"]:
+            self._set_allowed(it, True)
+            return
+        confirm(self.win, f"Disable {it.name}?",
+                f"{it.name} closes now and no longer starts when you sign in. Save your work "
+                "in it first. You can still open it yourself.", "Disable",
+                lambda: self._set_allowed(it, False))
+
+    def _set_allowed(self, it, on):
+        auto = it.entry.get("autostart")
+        try:
+            if auto:
+                ts.set_autostart_enabled(auto, on, autostart_dirs()[0])
+            disabled = self._load_disabled()
+            (disabled.discard if on else disabled.add)(it.entry["id"])
+            data = ts.load_json(self.cfg_path, {})
+            data["disabled"] = sorted(disabled)
+            ts.save_json(self.cfg_path, data)
+        except OSError as e:
+            self.win.notify_toast(f"Could not change {it.name}: {e.strerror or e}")
+            return
+        if not on:
+            for p in it.entry.get("procs") or self._running_procs(it.entry["id"]):
+                tp.send_signal(p.pid, p.start, tp.signal.SIGTERM)
+        self.win.pages["startup"].loaded = False
+        self.win.notify_toast(f"{it.name} {'enabled' if on else 'disabled'}")
+        self.reload()
+        # the process list is refreshed once a second
+        GLib.timeout_add(1500, lambda: (self.reload(), False)[1])
 
     def _load_ids(self):
         data = ts.load_json(self.cfg_path, {"apps": []})
@@ -1854,7 +1954,9 @@ class BackgroundAppsPage(Page):
         return [a for a in apps if isinstance(a, str)] if isinstance(apps, list) else []
 
     def _save_ids(self, ids):
-        ts.save_json(self.cfg_path, {"apps": sorted(set(ids))})
+        data = ts.load_json(self.cfg_path, {})
+        data["apps"] = sorted(set(ids))
+        ts.save_json(self.cfg_path, data)
 
     def _running_procs(self, desktop_id):
         stem = desktop_id[:-8] if desktop_id.endswith(".desktop") else desktop_id
@@ -1943,22 +2045,25 @@ class BackgroundAppsPage(Page):
 
     def reload(self):
         self.loaded = True
-        self.store.remove_all()
-        seen_app_keys = set()
+        rows = []
+        seen_app_keys = {"io.github.hafij_deu.Harbor.TaskManager"}  # the switch above
 
         # 1. User-pinned background apps
         for app_id in self._load_ids():
-            info = Gio.DesktopAppInfo.new(app_id)
+            try:
+                info = Gio.DesktopAppInfo.new(app_id)
+            except TypeError:  # uninstalled since it was added
+                info = None
             name = info.get_display_name() if info else app_id
             icon = info.get_icon() if info else None
             procs = self._running_procs(app_id)
             status = "Running" if procs else "Not running"
             stem = app_id[:-8] if app_id.endswith(".desktop") else app_id
             seen_app_keys.add(stem)
-            self.store.append(self._make_item(
+            rows.append(self._make_item(
                 "background", app_id, name, icon,
                 {"kind": "app", "type_label": "App (Pinned)", "id": app_id,
-                 "pinned": True, "procs": procs, "detail": "Minimize to taskbar"},
+                 "pinned": True, "procs": procs, "detail": "Added by you"},
                 status,
             ))
 
@@ -1979,7 +2084,7 @@ class BackgroundAppsPage(Page):
                         known_dirty = True
                     mem_mb = sum(p.mem for p in c.procs) / (1024 * 1024)
                     detail = f"{len(c.procs)} proc · {mem_mb:.1f} MB"
-                    self.store.append(self._make_item(
+                    rows.append(self._make_item(
                         "background", f"tray:{key}", c.name, c.icon,
                         {"kind": "app", "type_label": "App (Tray)", "id": key,
                          "pinned": False, "remembered": True, "procs": list(c.procs), "detail": detail},
@@ -1993,17 +2098,19 @@ class BackgroundAppsPage(Page):
             if key in seen_app_keys:
                 continue
             seen_app_keys.add(key)
+            procs = self._running_procs(key)
             icon = None
             if meta.get("icon"):
                 try:
                     icon = Gio.Icon.new_for_string(meta["icon"])
                 except Exception:
                     icon = None
-            self.store.append(self._make_item(
+            rows.append(self._make_item(
                 "background", f"known:{key}", meta.get("name", key), icon,
                 {"kind": "app", "type_label": "App (Tray)", "id": key,
-                 "pinned": False, "remembered": True, "procs": [], "detail": "Remembered tray app"},
-                "Not running",
+                 "pinned": False, "remembered": True, "procs": procs,
+                 "detail": "Remembered tray app"},
+                "Running" if procs else "Not running",
             ))
 
         # 3. Currently running background apps/processes from models
@@ -2015,59 +2122,47 @@ class BackgroundAppsPage(Page):
             seen_app_keys.add(key)
             mem_mb = sum(p.mem for p in c.procs) / (1024 * 1024)
             detail = f"{len(c.procs)} proc · {mem_mb:.1f} MB"
-            self.store.append(self._make_item(
+            rows.append(self._make_item(
                 "background", f"bg:{key}", c.name, c.icon,
                 {"kind": "app", "type_label": "Background app", "id": key,
                  "pinned": False, "procs": list(c.procs), "detail": detail},
                 "Running",
             ))
 
-        # 4. All autostart / background-configured apps (even if currently Not running)
-        seen_names = {self.store.get_item(i).name.casefold()
-                      for i in range(self.store.get_n_items())}
-        for d in (
-            os.path.join(GLib.get_user_config_dir(), "autostart"),
-            "/etc/xdg/autostart",
-        ):
-            if not os.path.isdir(d):
+        # 4. All startup entries, also of programs that are not installed any more
+        seen_names = {it.name.casefold() for it in rows}
+        entries = self._autostart_entries()
+        for e in entries:
+            stem = e["id"][:-8]
+            # the tray app and its startup entry can have different ids
+            if stem in seen_app_keys or e["name"].casefold() in seen_names:
                 continue
+            seen_app_keys.add(stem)
             try:
-                for fn in sorted(os.listdir(d)):
-                    if not fn.endswith(".desktop"):
-                        continue
-                    stem = fn[:-8]
-                    if stem in seen_app_keys:
-                        continue
-                    path = os.path.join(d, fn)
-                    info = Gio.DesktopAppInfo.new_from_filename(path)
-                    if info is None:
-                        continue
-                    seen_app_keys.add(stem)
-                    # the tray app and its startup entry can have different ids
-                    if (info.get_display_name() or stem).casefold() in seen_names:
-                        continue
-                    procs = self._running_procs(fn)
-                    status = "Running" if procs else "Not running"
-                    self.store.append(self._make_item(
-                        "background", f"auto:{fn}", info.get_display_name() or stem,
-                        info.get_icon(),
-                        {"kind": "app", "type_label": "App (Background)", "id": fn,
-                         "pinned": False, "procs": procs, "detail": "Autostart / background"},
-                        status,
-                    ))
-            except OSError:
-                pass
+                icon = Gio.Icon.new_for_string(e["icon"]) if e["icon"] else None
+            except GLib.Error:
+                icon = None
+            procs = self._running_procs(e["id"])
+            rows.append(self._make_item(
+                "background", f"auto:{e['id']}", e["name"], icon,
+                {"kind": "app", "type_label": "App (Background)", "id": e["id"],
+                 "pinned": False, "procs": procs, "detail": "Startup app"},
+                "Running" if procs else "Not running",
+            ))
 
         # 5. All background services (User & System, Running + Stopped)
         svc_icon = Gio.ThemedIcon.new("applications-system-symbolic")
         for unit, scope, state, desc in self._list_services():
             tlabel = "Service (User)" if scope == "user" else "Service (System)"
-            self.store.append(self._make_item(
+            rows.append(self._make_item(
                 "service", f"{scope}:{unit}", unit, svc_icon,
                 {"kind": "service", "type_label": tlabel, "id": unit,
                  "scope": scope, "pinned": False, "detail": desc},
                 state,
             ))
+        self._classify(rows, entries)
+        # classified first: the table draws a row as soon as it is in the store
+        self.store.splice(0, self.store.get_n_items(), rows)
         self._update_note()
         self._sync()
 
@@ -2084,7 +2179,13 @@ class BackgroundAppsPage(Page):
     def _sync(self):
         it = self._selected()
         self.remove_btn.set_sensitive(it is not None and background_removable(it.entry, it.status))
-        self.quit_btn.set_sensitive(it is not None and it.status == "Running")
+        group = background_group(it.entry) if it is not None else None
+        self.quit_btn.set_sensitive(group in ("mine", "service") and it.status == "Running")
+        self.allow_btn.set_sensitive(group == "mine")
+        on = group != "mine" or it.entry.get("allowed", True)
+        self.allow_btn.text_label.set_label("Disable" if on else "Enable")
+        self.allow_btn.icon_image.set_from_icon_name(
+            "media-playback-stop-symbolic" if on else "media-playback-start-symbolic")
 
     def _add(self):
         existing = set(self._load_ids())
@@ -2101,7 +2202,7 @@ class BackgroundAppsPage(Page):
         picker = dropdown(names, selected=Gtk.INVALID_LIST_POSITION)
         dlg = Adw.AlertDialog(
             heading="Add background app",
-            body="Choose an app to keep running in the background and minimize to the taskbar on close.",
+            body="Choose an app to list here, so you can end it or turn it off.",
             extra_child=picker,
         )
         dlg.add_response("cancel", "Cancel")
@@ -2132,10 +2233,15 @@ class BackgroundAppsPage(Page):
         it = self._selected()
         if it is None:
             return
+        group = background_group(it.entry)
+        if group == "system":
+            return
         m = Gio.Menu()
+        if group == "mine":
+            m.append("Disable" if it.entry["allowed"] else "Enable", "bg.toggle")
         if background_removable(it.entry, it.status):
             m.append("Remove from Background apps", "bg.remove")
-        if it.entry["kind"] == "app":
+        if group == "mine":
             m.append("Manage in Startup apps", "bg.startup")
         if it.status == "Running":
             m.append("End", "bg.end")
@@ -2168,7 +2274,7 @@ class BackgroundAppsPage(Page):
 
     def _end_selected(self):
         it = self._selected()
-        if it is None or it.status != "Running":
+        if it is None or it.status != "Running" or background_group(it.entry) == "system":
             return
         if it.entry["kind"] == "app":
             procs = it.entry.get("procs") or self._running_procs(it.entry["id"])

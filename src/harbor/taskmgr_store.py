@@ -196,6 +196,13 @@ def list_autostart(user_dir, system_dirs, desktops=("GNOME",)):
         hidden = _bool(entry.get("Hidden"))
         if hidden and "user" not in paths:
             continue  # deleted by the system itself
+        if hidden and paths.get("system"):
+            # a user file that only switches a system entry off has no real name
+            try:
+                with open(paths["system"], encoding="utf-8", errors="replace") as f:
+                    entry = {**parse_desktop(f.read()), "Hidden": "true"}
+            except OSError:
+                pass
         if not shown_in(entry, desktops):
             continue
         enabled = _bool(entry.get("X-GNOME-Autostart-enabled"), True) and not hidden
@@ -255,6 +262,15 @@ def add_autostart(source, desktop_id, user_dir):
         os.link(staged, os.path.join(user_dir, desktop_id))
 
 
+def find_autostart(entries, app_id, name):
+    """The startup entry of an app: same desktop id, else the same name."""
+    fid = app_id.removesuffix(".desktop") + ".desktop"
+    for e in entries:
+        if e["id"] == fid:
+            return e
+    return next((e for e in entries if e["name"].casefold() == name.casefold()), None)
+
+
 def discard_file(path, fallback_dir):
     """Move a file to the trash, or to fallback_dir where there is no trash."""
     from gi.repository import Gio, GLib
@@ -279,6 +295,10 @@ def set_autostart_enabled(entry, enabled, user_dir):
     src = entry.get("user_path") or entry.get("system_path") or entry["path"]
     with open(src, encoding="utf-8", errors="replace") as f:
         text = f.read()
+    if entry.get("system_path") and not parse_desktop(text).get("Exec"):
+        # the user file only hides the system entry: start from the real one
+        with open(entry["system_path"], encoding="utf-8", errors="replace") as f:
+            text = f.read()
     text = _set_key(text, "X-GNOME-Autostart-enabled", "true" if enabled else "false")
     if enabled and _bool(parse_desktop(text).get("Hidden")):
         text = _set_key(text, "Hidden", "false")

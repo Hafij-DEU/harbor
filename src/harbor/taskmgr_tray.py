@@ -38,6 +38,11 @@ def main():
 
     menu.append(Gtk.SeparatorMenuItem())
 
+    stop_item = Gtk.MenuItem(label="Don't run in background")
+    stop_item.connect("activate", lambda *_: subprocess.Popen(
+        ["gapplication", "action", ICON, "stop-background"]))
+    menu.append(stop_item)
+
     quit_item = Gtk.MenuItem(label="Quit")
 
     def on_quit(*_):

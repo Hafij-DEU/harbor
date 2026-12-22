@@ -67,11 +67,28 @@ def test_whats_new_state():
     assert 1 <= len(wn.load_releases()) <= 4
 
 
-def test_background_filter_says_what_it_shows():
-    from harbor.taskmgr_pages import background_note
-    assert background_note("app", 34, 285) == "Showing 34 apps only. 285 services hidden."
-    assert background_note("service", 1, 285) == "Showing 285 services only. 1 app hidden."
-    assert background_note("all", 34, 285) == "Showing 34 apps first, then 285 services below."
+def test_background_groups_and_protection():
+    from harbor.taskmgr_pages import background_group, background_note, background_removable
+    assert background_group({"kind": "service"}) == "service"
+    assert background_group({"kind": "app", "system": True}) == "system"
+    assert background_group({"kind": "app", "system": False}) == "mine"
+    assert not background_removable({"system": True, "remembered": True}, "Not running")
+    assert background_note("mine", 5, 20, 9).startswith("5 of your apps")
+
+
+def test_hidden_override_keeps_the_system_name(tmp_path):
+    from harbor import taskmgr_store as ts
+    user, system = tmp_path / "u", tmp_path / "s"
+    user.mkdir(), system.mkdir()
+    (system / "a.desktop").write_text("[Desktop Entry]\nType=Application\nName=Real\nExec=x\n")
+    (user / "a.desktop").write_text("[Desktop Entry]\nType=Application\nName=off\nHidden=true\n")
+    [e] = ts.list_autostart(str(user), [str(system)])
+    assert (e["name"], e["enabled"]) == ("Real", False)
+    assert ts.find_autostart([e], "other", "real") is e
+    ts.set_autostart_enabled(e, True, str(user))
+    [e] = ts.list_autostart(str(user), [str(system)])
+    assert e["enabled"]
+    assert e["exec"] == "x"
 
 
 def test_added_startup_app_can_be_removed_but_system_one_cannot(tmp_path):
