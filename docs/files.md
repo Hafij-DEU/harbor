@@ -2,7 +2,9 @@
 
 <img src="../data/icons/io.github.hafij_deu.Harbor.Files.svg" width="88" alt="Harbor Files icon">
 
-# Harbor Files
+# Reefora Files
+
+Formerly Harbor Files. The pictures show version 0.6.
 
 **A Windows 11-style file manager for GNOME.**
 
