@@ -611,6 +611,11 @@ fun SettingsScreen(state: AppState) {
             Card {
                 SwitchRow("Show MeshDrop in Send", if (meshdropInstalled(state.ctx)) "MeshDrop is installed" else "MeshDrop isn't installed", p.meshdrop) { p.meshdrop = it }
             }
+            Section("Privacy")
+            Card {
+                var counted by remember { mutableStateOf(DeviceCount.enabled(state.ctx)) }
+                SwitchRow(DeviceCount.SETTING, DeviceCount.SETTING_HINT, counted) { counted = it; DeviceCount.setEnabled(state.ctx, it) }
+            }
             Section("About")
             Card {
                 ListItem(

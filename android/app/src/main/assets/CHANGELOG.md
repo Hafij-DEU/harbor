@@ -1,5 +1,8 @@
 # Harbor Files for Android
 
+## 0.1.32 (2026-12-24)
+- New: The app counts how many devices use it: once a day it sends its version, the system and a code that changes every month, no name and no files. Turn it off with Count this device in Settings.
+
 ## 0.1.31 (2026-12-24)
 - Improved: The icon you know is back, with a small coral added.
 

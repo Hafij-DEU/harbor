@@ -197,6 +197,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val prefs = Prefs(this)
+        DeviceCount.start(this)
         if (savedInstanceState == null) PlayTemp.cleanAll(this)     // played copies left from last time
         askTab = intent.getIntExtra(EXTRA_TAB, -1)
         askFerry = savedInstanceState == null && intent.getBooleanExtra(EXTRA_FERRY, false)
