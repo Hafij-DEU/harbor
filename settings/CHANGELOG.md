@@ -3,6 +3,14 @@
 Newest first. The app shows the first 4 releases in What's new
 (`src/whats_new.rs` reads this file when the app is built).
 
+## v0.5.71 — 2026-12-24
+
+- Improved: The icon you know is back, with a small coral added.
+
+## v0.5.70 — 2026-12-24
+
+- New: Harbor Settings is now called Reefora Settings and has a new icon. Your settings stay as they are.
+
 ## v0.5.69 — 2026-12-23
 - New: Blush has its own switch in Personalisation, Glass effects. It makes the taskbar, menus and panels see-through and frosted with any glass style and any colours, such as Lumina with System accent. Needs Fusion Desk 70.
 - New: See-through slider for Blush.

@@ -15,7 +15,7 @@ const TOGGLE_WATCHDOG: &str = "toggle-internal-keyboard-watchdog.service";
 /// Run the helper with `args`, feeding `stdin` to it.
 fn helper(args: &[&str], stdin: &str, what: &str) -> Result<(), String> {
     if !Path::new(HELPER).exists() {
-        return Err("Keyboard Manager is not installed; reinstall Harbor Settings".to_owned());
+        return Err("Keyboard Manager is not installed; reinstall Reefora Settings".to_owned());
     }
     let mut child = Command::new("pkexec")
         .arg(HELPER)

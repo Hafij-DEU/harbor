@@ -151,7 +151,7 @@ pub fn show(app: &mut App, ctx: &Context, pal: &Palette) {
                     .color(pal.text),
             );
             ui.label(
-                RichText::new(format!("Harbor Settings {VERSION}"))
+                RichText::new(format!("Reefora Settings {VERSION}"))
                     .font(regular(12.5))
                     .color(pal.text_faint),
             );

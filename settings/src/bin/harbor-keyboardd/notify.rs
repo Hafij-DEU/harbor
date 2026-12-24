@@ -35,7 +35,7 @@ fn send(body: &str) {
                 &format!("DBUS_SESSION_BUS_ADDRESS=unix:path={}", bus.display()),
                 "notify-send",
                 "-a",
-                "Harbor Settings",
+                "Reefora Settings",
                 "-i",
                 "input-keyboard",
                 "Keyboard",

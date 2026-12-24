@@ -578,7 +578,7 @@ fn main() -> eframe::Result<()> {
     // shadow, as GTK does for Harbor Files.
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Settings")
+            .with_title("Reefora Settings")
             .with_inner_size([
                 env_f32("WIN11_SETTINGS_WIDTH", 1280.0),
                 env_f32("WIN11_SETTINGS_HEIGHT", 800.0),

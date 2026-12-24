@@ -2,7 +2,7 @@
 
 <img src="assets/win11-settings.svg" width="88" alt="Harbor Settings icon">
 
-# Harbor Settings
+# Reefora Settings
 
 **A Windows 11-style Settings app for Ubuntu, with a built-in Windows 10 interface — both edit the real system.**
 
@@ -116,8 +116,8 @@ every place they apply:
 | Apply to | What it changes |
 | --- | --- |
 | Global | The desktop: Fusion Desk's own glass settings (taskbar, start menu, popups). Same values as Fusion Desk › Appearance. |
-| All Harbor apps | Files, Task Manager and Settings. Can follow Global. |
-| Settings, Files, Task Manager | One app. Each can follow All Harbor apps. |
+| All Reefora apps | Files, Task Manager and Settings. Can follow Global. |
+| Settings, Files, Task Manager | One app. Each can follow All Reefora apps. |
 
 Every scope has the same options: effect (Off, Soft, Strong), material
 (clear glass or gloss), style (Clear, Frosted, Gel, Tinted, Smoke, Halo,

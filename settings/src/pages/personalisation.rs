@@ -749,7 +749,7 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
         pal,
         match (scope, fusion) {
             (GlassScope::Global, true) => "Global changes Fusion Desk's glass for the taskbar, start menu and popups at once.",
-            (GlassScope::Global, false) => "Fusion Desk is not installed, so Global only sets what Harbor apps follow.",
+            (GlassScope::Global, false) => "Fusion Desk is not installed, so Global only sets what Reefora apps follow.",
             _ => "GNOME cannot blur what is behind an app window: with opacity below 100 the desktop shows through sharp. Fusion Desk blurs it for the taskbar and menus.",
         },
     );

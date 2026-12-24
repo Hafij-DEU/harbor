@@ -63,7 +63,7 @@ pub fn about(app: &mut App, ui: &mut Ui) {
             ),
             ("Uptime".to_owned(), app.info.uptime.clone()),
             (
-                "Harbor Settings".to_owned(),
+                "Reefora Settings".to_owned(),
                 env!("CARGO_PKG_VERSION").to_owned(),
             ),
         ];

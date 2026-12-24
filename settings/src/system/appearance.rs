@@ -167,10 +167,10 @@ impl GlassScope {
     pub fn label(self) -> &'static str {
         match self {
             GlassScope::Global => "Global",
-            GlassScope::Harbor => "All Harbor apps",
+            GlassScope::Harbor => "All Reefora apps",
             GlassScope::Settings => "Settings",
             GlassScope::Files => "Files",
-            GlassScope::TaskManager => "Task Manager",
+            GlassScope::TaskManager => "Tasks",
             GlassScope::AppHub => "App Hub",
             GlassScope::Draco => "Draco",
             GlassScope::Astra => "Astra Player",
