@@ -1,3 +1,7 @@
+## Reefora Tasks 0.4.11
+
+- Processes, Users and Details show Swap next to Memory, so you can see how much of each app was moved out of RAM. Hide it from **View** on the Processes page.
+
 ## Reefora Tasks 0.4.10
 
 - The app counts how many devices use it: once a day it sends its version, the system and a code that changes every month, no name and no files. Turn it off with Count this device in Settings.

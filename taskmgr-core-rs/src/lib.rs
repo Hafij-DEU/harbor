@@ -94,7 +94,7 @@ fn parse_kb_field(text: &str, key: &str) -> Option<u64> {
     None
 }
 
-fn parse_status_uid_private(data: &[u8]) -> (i32, u64) {
+fn parse_status(data: &[u8]) -> (i32, u64, u64) {
     let text = String::from_utf8_lossy(data);
     let mut uid: i32 = -1;
     for line in text.lines() {
@@ -111,7 +111,7 @@ fn parse_status_uid_private(data: &[u8]) -> (i32, u64) {
     let rss = parse_kb_field(&text, "VmRSS:");
     let shmem = parse_kb_field(&text, "RssShmem:").unwrap_or(0);
     let private = anon.map(|a| a + shmem).or(rss).unwrap_or(0);
-    (uid, private)
+    (uid, private, parse_kb_field(&text, "VmSwap:").unwrap_or(0))
 }
 
 fn parse_io_total(data: &[u8]) -> Option<u64> {
@@ -136,7 +136,7 @@ fn parse_io_total(data: &[u8]) -> Option<u64> {
 }
 
 /// Scan `/proc` (or a custom root) and return a JSON array of process stat records:
-/// `[{"pid":..,"comm":..,"state":..,"ppid":..,"pgrp":..,"utime":..,"stime":..,"nice":..,"threads":..,"start":..,"vsize":..,"rss":..,"uid":..,"private":..,"io":..}, ...]`
+/// `[{"pid":..,"comm":..,"state":..,"ppid":..,"pgrp":..,"utime":..,"stime":..,"nice":..,"threads":..,"start":..,"vsize":..,"rss":..,"uid":..,"private":..,"swap":..,"io":..}, ...]`
 ///
 /// Caller must free the returned pointer with `harbor_tm_free_string`.
 #[no_mangle]
@@ -170,12 +170,12 @@ pub extern "C" fn harbor_tm_scan_procs(root: *const c_char, my_uid: i32) -> *mut
             let Some(st) = parse_stat_bytes(&stat_bytes) else {
                 continue;
             };
-            let (uid, private) = if st.vsize == 0 {
-                (0, 0)
+            let (uid, private, swap) = if st.vsize == 0 {
+                (0, 0, 0)
             } else if let Ok(sbytes) = fs::read(pdir.join("status")) {
-                parse_status_uid_private(&sbytes)
+                parse_status(&sbytes)
             } else {
-                (-1, 0)
+                (-1, 0, 0)
             };
             let io_val: i64 = if st.vsize > 0 && uid == my_uid {
                 fs::read(pdir.join("io"))
@@ -200,8 +200,8 @@ pub extern "C" fn harbor_tm_scan_procs(root: *const c_char, my_uid: i32) -> *mut
             escape_json(st.state.encode_utf8(&mut sb), &mut out);
             let _ = write!(
                 out,
-                ",\"ppid\":{},\"flags\":{},\"utime\":{},\"stime\":{},\"nice\":{},\"threads\":{},\"start\":{},\"vsize\":{},\"rss\":{},\"uid\":{},\"private\":{},\"io\":{}}}",
-                st.ppid, st.flags, st.utime, st.stime, st.nice, st.threads, st.start, st.vsize, st.rss, uid, private, io_val
+                ",\"ppid\":{},\"flags\":{},\"utime\":{},\"stime\":{},\"nice\":{},\"threads\":{},\"start\":{},\"vsize\":{},\"rss\":{},\"uid\":{},\"private\":{},\"swap\":{},\"io\":{}}}",
+                st.ppid, st.flags, st.utime, st.stime, st.nice, st.threads, st.start, st.vsize, st.rss, uid, private, swap, io_val
             );
         }
     }
@@ -226,9 +226,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shared_memory_is_counted() {
-        let s = b"Name:\tx\nUid:\t7 7 7 7\nVmRSS:\t900 kB\nRssAnon:\t100 kB\nRssFile:\t750 kB\nRssShmem:\t50 kB\n";
-        assert_eq!(parse_status_uid_private(s), (7, 150 * 1024));
-        assert_eq!(parse_status_uid_private(b"Uid:\t7\nVmRSS:\t9 kB\n"), (7, 9 * 1024));
+    fn shared_memory_and_swap_are_counted() {
+        let s = b"Name:\tx\nUid:\t7 7 7 7\nVmRSS:\t900 kB\nRssAnon:\t100 kB\nRssFile:\t750 kB\nRssShmem:\t50 kB\nVmSwap:\t30 kB\n";
+        assert_eq!(parse_status(s), (7, 150 * 1024, 30 * 1024));
+        assert_eq!(parse_status(b"Uid:\t7\nVmRSS:\t9 kB\n"), (7, 9 * 1024, 0));
     }
 }

@@ -95,6 +95,14 @@ def mbps(rate):
     return "%.0f Mbps" % v
 
 
+def swap_percent(system):
+    """Share of all swap in use, or None (no figure in the header) without swap."""
+    total = system.mem.get("SwapTotal", 0)
+    if not total:
+        return None
+    return "%d%%" % round((total - system.mem.get("SwapFree", 0)) * 100 / total)
+
+
 # ------------------------------------------------------------------ process pages
 
 class ProcTablePage(Page):
@@ -135,6 +143,8 @@ class ProcessesPage(ProcTablePage):
                 heat=lambda i: i.cpu / 100 * 1.6, sort=key_sorter(lambda i: 0)),
             Col("mem", "Memory", lambda i: fmt_mem(i.mem), width=104, kind="num",
                 heat=lambda i: i.mem / mem_total() * 3, sort=key_sorter(lambda i: 0)),
+            Col("swap", "Swap", lambda i: fmt_mem(i.swap), width=104, kind="num",
+                heat=lambda i: i.swap / mem_total() * 3, sort=key_sorter(lambda i: 0)),
             Col("disk", "Disk", lambda i: fmt_disk(i.disk), width=96, kind="num",
                 heat=lambda i: i.disk / (40 * MB), sort=key_sorter(lambda i: 0)),
             Col("net", "Network", net_cell, width=100, kind="num",
@@ -158,7 +168,7 @@ class ProcessesPage(ProcTablePage):
         view.append("Group by type", "win.group-by-type")
         cols_menu = Gio.Menu()
         for key, title in (("status", "Status"), ("cpu", "CPU"), ("mem", "Memory"),
-                           ("disk", "Disk"), ("net", "Network")):
+                           ("swap", "Swap"), ("disk", "Disk"), ("net", "Network")):
             cols_menu.append(title, "win.col-" + key)
         view.append_section("Columns", cols_menu)
         exp = Gio.Menu()
@@ -204,7 +214,7 @@ class ProcessesPage(ProcTablePage):
         if col is None:
             key = "name"
             order = Gtk.SortType.ASCENDING
-        numeric = key in ("cpu", "mem", "disk", "net")
+        numeric = key in ("cpu", "mem", "swap", "disk", "net")
         if numeric and key != self.sort_key and order == Gtk.SortType.ASCENDING:
             self._sorting = True
             self.table.cv.sort_by_column(col, Gtk.SortType.DESCENDING)
@@ -221,6 +231,7 @@ class ProcessesPage(ProcTablePage):
         t.set_header("status", None, "Status", right=False)
         t.set_header("cpu", "%d%%" % round(s.cpu), "CPU")
         t.set_header("mem", "%d%%" % round(s.mem_used_fraction() * 100), "Memory")
+        t.set_header("swap", swap_percent(s), "Swap")
         t.set_header("disk", "%d%%" % round(s.disk_total_active()), "Disk")
         t.set_header("net", mbps(s.net_total()), "Network")
 
@@ -320,6 +331,8 @@ class UsersPage(ProcTablePage):
                 heat=lambda i: i.cpu / 100 * 1.6, sort=key_sorter(lambda i: 0)),
             Col("mem", "Memory", lambda i: fmt_mem(i.mem), width=104, kind="num",
                 heat=lambda i: i.mem / mem_total() * 3, sort=key_sorter(lambda i: 0)),
+            Col("swap", "Swap", lambda i: fmt_mem(i.swap), width=104, kind="num",
+                heat=lambda i: i.swap / mem_total() * 3, sort=key_sorter(lambda i: 0)),
             Col("disk", "Disk", lambda i: fmt_disk(i.disk), width=96, kind="num",
                 heat=lambda i: i.disk / (40 * MB), sort=key_sorter(lambda i: 0)),
             Col("net", "Network", net_cell, width=100, kind="num",
@@ -357,6 +370,7 @@ class UsersPage(ProcTablePage):
         t.set_header("status", None, "Status", right=False)
         t.set_header("cpu", "%d%%" % round(s.cpu), "CPU")
         t.set_header("mem", "%d%%" % round(s.mem_used_fraction() * 100), "Memory")
+        t.set_header("swap", swap_percent(s), "Swap")
         t.set_header("disk", "%d%%" % round(s.disk_total_active()), "Disk")
         t.set_header("net", mbps(s.net_total()), "Network")
         if self.sort_key != "name":
@@ -433,6 +447,9 @@ class DetailsPage(ProcTablePage):
             Col("mem", "Memory", lambda i: "{:,} K".format(i.mem // 1024),
                 width=128, kind="num", heat=lambda i: i.mem / mem_total() * 3,
                 sort=key_sorter(lambda i: i.mem)),
+            Col("swap", "Swap", lambda i: "{:,} K".format(i.swap // 1024),
+                width=128, kind="num", heat=lambda i: i.swap / mem_total() * 3,
+                sort=key_sorter(lambda i: i.swap)),
             Col("threads", "Threads", lambda i: str(i.threads), width=74, kind="num",
                 sort=key_sorter(lambda i: i.threads)),
             Col("handles", "Open files", lambda i: "—" if i.proc.nfds is None
@@ -460,7 +477,7 @@ class DetailsPage(ProcTablePage):
 
     def on_tick(self):
         col = self.table.cv.get_sorter().get_primary_sort_column()
-        if col is not None and col.get_title() in ("CPU", "Memory", "Threads",
+        if col is not None and col.get_title() in ("CPU", "Memory", "Swap", "Threads",
                                                     "Open files"):
             col.get_sorter().changed(Gtk.SorterChange.DIFFERENT)
         self.sync_actions()
@@ -668,7 +685,7 @@ class TaskWindow(HarborWindow):
         g.connect("change-state", self._group_by_type)
         self.add_action(g)
         hidden = set(s["hidden_columns"])
-        for key in ("status", "cpu", "mem", "disk", "net"):
+        for key in ("status", "cpu", "mem", "swap", "disk", "net"):
             a = Gio.SimpleAction.new_stateful("col-" + key, None,
                                               GLib.Variant.new_boolean(key not in hidden))
             a.connect("change-state", self._toggle_column, key)
@@ -890,6 +907,7 @@ class TaskWindow(HarborWindow):
                  ("Threads", p.threads),
                  ("Priority", "%s (nice %d)" % (tp.priority_name(p.nice), p.nice)),
                  ("Memory", fmt_mem(p.mem)),
+                 ("Swap", fmt_mem(p.swap)),
                  ("CPU time", ts.format_cpu_time(p.ticks / tp.CLK_TCK)),
                  ("Open files", "—" if p.nfds is None else p.nfds),
                  ("Network connections", "—" if p.conns is None else p.conns),

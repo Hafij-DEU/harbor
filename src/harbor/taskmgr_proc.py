@@ -27,6 +27,7 @@ def _load_rust_core():
     here = os.path.dirname(os.path.abspath(__file__))
     candidates = [
         os.path.join(here, "libharbor_taskmgr_core.so"),
+        os.path.join(here, "..", "libharbor_taskmgr_core.so"),  # the package this file is in
         os.path.join(here, "..", "..", "taskmgr-core-rs", "target", "release", "libharbor_taskmgr_core.so"),
         "/usr/lib/harbor-taskmgr/libharbor_taskmgr_core.so",
     ]
@@ -255,14 +256,14 @@ def parse_status(data):
     shmem = _kb_field(data, b"RssShmem:")
     return {"uid": uid, "rss_anon": anon * 1024, "rss_shmem": shmem * 1024,
             "vm_rss": _kb_field(data, b"VmRSS:") * 1024,
-            "private": (anon + shmem) * 1024}
+            "private": (anon + shmem) * 1024, "swap": _kb_field(data, b"VmSwap:") * 1024}
 
 
 def parse_pss(data):
-    """PSS in bytes from /proc/PID/smaps_rollup, or None when it has none."""
+    """(PSS, swap PSS) in bytes from /proc/PID/smaps_rollup, or None when it has none."""
     if not data or b"\nPss:" not in data:
         return None
-    return _kb_field(data, b"Pss:") * 1024
+    return _kb_field(data, b"Pss:") * 1024, _kb_field(data, b"SwapPss:") * 1024
 
 
 def parse_io(data):
@@ -576,7 +577,8 @@ class Proc:
     """One live process (pid + start time) and its latest readings."""
     __slots__ = ("pid", "start", "comm", "name", "argv", "exe", "uid", "state", "ppid",
                  "threads", "nice", "ticks", "cpu", "mem", "rss", "disk", "io_total",
-                 "io_ok", "io_time", "mem_time", "resident", "pss_extra", "pss_time", "cgroup", "unit", "app", "kernel",
+                 "io_ok", "io_time", "mem_time", "resident", "pss_extra", "pss_time",
+                 "swap", "vm_swap", "swap_extra", "cgroup", "unit", "app", "kernel",
                  "first_seen", "cpu_seconds", "disk_delta", "ticks_delta", "nfds",
                  "conns")
 
@@ -604,6 +606,9 @@ class Proc:
         self.resident = 0      # anonymous + shared memory from status
         self.pss_extra = None  # PSS minus resident at the last PSS reading
         self.pss_time = 0.0
+        self.swap = 0
+        self.vm_swap = 0       # swap from status
+        self.swap_extra = 0    # SwapPss minus vm_swap at the last PSS reading
         self.cgroup = ""
         self.unit = ""
         self.app = None
@@ -615,14 +620,18 @@ class Proc:
         self.nfds = None  # open file descriptors (own processes only)
         self.conns = None  # active network connections (own processes only)
 
-    def set_resident(self, resident):
+    def set_status(self, resident, swap):
         self.resident = resident
         self.mem = max(0, resident + (self.pss_extra or 0))
+        self.vm_swap = swap
+        self.swap = max(0, swap + self.swap_extra)
 
-    def set_pss(self, pss, now):
+    def set_pss(self, pss, swap, now):
         self.pss_extra = pss - self.resident
         self.pss_time = now
         self.mem = pss
+        self.swap_extra = swap - self.vm_swap
+        self.swap = swap
 
     @property
     def cmdline(self):
@@ -692,7 +701,7 @@ class ProcSampler:
             p.app = None
 
     def _refresh_pss(self, now):
-        """Correct memory to PSS: shared pages split between their users, so the
+        """Correct memory and swap to PSS: shared pages split between their users, so the
         processes of an app add up to the RAM it really holds.
 
         smaps_rollup makes the kernel walk the page tables (about 3 ms for each
@@ -710,7 +719,7 @@ class ProcSampler:
                 p.pss_extra = p.pss_extra or 0
                 p.pss_time = now
             else:
-                p.set_pss(pss, now)
+                p.set_pss(*pss, now)
             if time.perf_counter() >= end:
                 break
 
@@ -775,13 +784,13 @@ class ProcSampler:
                 if fresh:
                     if row["uid"] >= 0:
                         p.uid = row["uid"]
-                    p.set_resident(row["private"])
+                    p.set_status(row["private"], row["swap"])
                     p.rss = st.rss
                     p.mem_time = now
                     self._fill_identity(p)
                 else:
                     if st.rss != p.rss or now - p.mem_time > 5.0:
-                        p.set_resident(row["private"])
+                        p.set_status(row["private"], row["swap"])
                         p.rss = st.rss
                         p.mem_time = now
                     if now - p.first_seen < 5.0:
@@ -852,7 +861,7 @@ class ProcSampler:
                 if sdata:
                     s = parse_status(sdata)
                     p.uid = s["uid"]
-                    p.set_resident(s["private"])
+                    p.set_status(s["private"], s["swap"])
                 p.rss = st.rss
                 p.mem_time = now
                 self._fill_identity(p)
@@ -860,7 +869,8 @@ class ProcSampler:
                 if st.rss != p.rss or now - p.mem_time > 5.0:
                     sdata = read_bytes(self._path(pid, "status"))
                     if sdata:
-                        p.set_resident(parse_status(sdata)["private"])
+                        s = parse_status(sdata)
+                        p.set_status(s["private"], s["swap"])
                     p.rss = st.rss
                     p.mem_time = now
                 if now - p.first_seen < 5.0:

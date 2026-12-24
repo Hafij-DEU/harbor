@@ -57,6 +57,7 @@ class Item(GObject.Object):
         self.count = 0
         self.cpu = 0.0
         self.mem = 0
+        self.swap = 0
         self.disk = 0.0
         self.threads = 0
         self.status = ""
@@ -397,7 +398,7 @@ class ProcModels:
             live.add(it.key)
             all_items.append(it)
             it.set_values(name=p.name, label=p.name, cpu=round(p.cpu, 1),
-                          mem=p.mem, disk=round(p.disk / 1e4) * 1e4,
+                          mem=p.mem, swap=p.swap, disk=round(p.disk / 1e4) * 1e4,
                           threads=p.threads, status=proc_status([p]), count=0)
             g, key = self._place(p)
             buckets[g].setdefault(key, []).append(it)
@@ -436,6 +437,7 @@ class ProcModels:
                 c.set_values(name=name, label="%s (%d)" % (name, n) if n > 1 else name,
                              count=n, cpu=round(sum(m.cpu for m in members), 1),
                              mem=sum(m.mem for m in members),
+                             swap=sum(m.swap for m in members),
                              disk=sum(m.disk for m in members),
                              threads=sum(m.threads for m in members),
                              status=proc_status(c.procs))
@@ -519,6 +521,7 @@ class ProcModels:
             u.set_values(name=name, label="%s (%d)" % (name, len(members)),
                          count=len(members), cpu=round(sum(m.cpu for m in members), 1),
                          mem=sum(m.mem for m in members),
+                         swap=sum(m.swap for m in members),
                          disk=sum(m.disk for m in members), status="")
             sync_store(u.children, members)
             rows.append(u)

@@ -123,10 +123,10 @@ def fake_proc(root, pid, anon, shmem, pss, rss=100):
     fields = ["S", "1"] + ["0"] * 15 + ["1", "0", "5", "4096", str(rss)]
     (d / "stat").write_text("%d (app) %s\n" % (pid, " ".join(fields)))
     (d / "status").write_text("Name:\tapp\nUid:\t%d 0 0 0\nVmRSS:\t%d kB\nRssAnon:\t%d kB\n"
-                              "RssShmem:\t%d kB\n" % (os.getuid(), anon + shmem, anon, shmem))
+                              "RssShmem:\t%d kB\nVmSwap:\t80 kB\n" % (os.getuid(), anon + shmem, anon, shmem))
     if pss is not None:
         (d / "smaps_rollup").write_text("0-1 ---p 0 00:00 0 [rollup]\nRss: 9 kB\nPss: %d kB\n"
-                                        "Pss_Anon: 1 kB\n" % pss)
+                                        "Pss_Anon: 1 kB\nSwap: 80 kB\nSwapPss: 60 kB\n" % pss)
 
 
 @pytest.mark.parametrize("rust", [True, False])
@@ -142,6 +142,7 @@ def test_memory_is_pss_and_follows_growth(tmp_path, monkeypatch, rust):
     procs = s.sample()
     assert procs[10].mem == 400 * 1024
     assert procs[11].mem == 150 * 1024
+    assert (procs[10].swap, procs[11].swap) == (60 * 1024, 80 * 1024)
     # grows between two PSS readings
     now[0] += 1
     fake_proc(tmp_path, 10, 300, 50, 999, rss=150)
@@ -162,3 +163,16 @@ def test_pss_reading_is_limited_and_reaches_every_process(tmp_path, monkeypatch)
         now[0] += 2
         s.sample()
     assert all(p.mem == 200 * 1024 for p in s.procs.values())
+
+
+def test_swap_adds_up_per_app_and_header():
+    from types import SimpleNamespace
+    from harbor.taskmgr import swap_percent
+    ps = procs(3)
+    for p in ps.values():
+        p.set_status(0, 10 << 20)
+    models = tm.ProcModels(tm.AppLookup(APPS))
+    models.update(ps)
+    assert [c.swap for (g, _k), c in models.containers.items() if g == "apps"] == [30 << 20]
+    assert swap_percent(SimpleNamespace(mem={"SwapTotal": 200, "SwapFree": 50})) == "75%"
+    assert swap_percent(SimpleNamespace(mem={"SwapTotal": 0})) is None
