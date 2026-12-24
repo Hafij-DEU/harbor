@@ -21,6 +21,22 @@ class Prefs(ctx: Context) {
         get() = sp.getString("whatsNewSeen", "") ?: ""
         set(value) { sp.edit().putString("whatsNewSeen", value).apply() }
 
+    /** When this version was started first. */
+    fun firstStartOf(version: String): Long {
+        if (sp.getString("firstStartVersion", "") != version)
+            sp.edit().putString("firstStartVersion", version).putLong("firstStart", System.currentTimeMillis()).apply()
+        return sp.getLong("firstStart", 0)
+    }
+
+    var ferryOn: Boolean
+        get() = sp.getBoolean("ferryOn", false)
+        set(v) { sp.edit().putBoolean("ferryOn", v).apply() }
+
+    private val _ferryAuto by lazy { bool("ferryAuto", false) }
+    var ferryAuto: Boolean
+        get() = _ferryAuto.value
+        set(v) { _ferryAuto.value = v; sp.edit().putBoolean("ferryAuto", v).apply() }
+
     private fun bool(k: String, d: Boolean) = mutableStateOf(sp.getBoolean(k, d))
     private fun int(k: String, d: Int) = mutableStateOf(sp.getInt(k, d))
 

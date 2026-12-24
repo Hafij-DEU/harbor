@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 val ACCENTS = listOf(
-    "Harbor blue" to Color(0xFF0067C0),
+    "Reefora blue" to Color(0xFF0067C0),
     "Teal" to Color(0xFF00897B),
     "Violet" to Color(0xFF6B4FBB),
     "Rose" to Color(0xFFC2185B),

@@ -2,9 +2,9 @@
 
 <img src="app/src/main/res/drawable-nodpi/ic_launcher_art.png" width="88" alt="Harbor Files for Android icon">
 
-# Harbor Files for Android
+# Reefora Files for Android
 
-**A phone file manager that talks to Harbor Files on the PC.**
+**A phone file manager that talks to Reefora Files on the PC.**
 
 [![Release](https://img.shields.io/github/v/release/Hafij-DEU/harbor?filter=android-v*&label=release&color=3ddc84)](https://github.com/Hafij-DEU/harbor/releases?q=android-v&expanded=true)
 ![Android](https://img.shields.io/badge/Android-10%2B-3ddc84?logo=android&logoColor=white)
@@ -35,6 +35,7 @@ Package `com.hafij.harborfiles`. Styled after the Xiaomi file manager; tablets g
 
 ```bash
 cd android
+ferry/build.sh   # once: the native part of Ferry (needs the NDK and cargo-ndk)
 gradle --offline testDebugUnitTest assembleRelease
 ```
 

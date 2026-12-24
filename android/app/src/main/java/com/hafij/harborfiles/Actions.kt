@@ -38,7 +38,7 @@ suspend fun openEntry(state: AppState, fs: Fs, e: Entry, chooser: Boolean = fals
     // Android only hands an APK to the installer once the user allows this app
     // to install unknown apps. Send them to that switch first.
     if (isApk(e.name) && !chooser && !ctx.packageManager.canRequestPackageInstalls()) {
-        state.toast("Allow Harbor Files to install apps, then tap the APK again")
+        state.toast("Allow Reefora Files to install apps, then tap the APK again")
         try {
             ctx.startActivity(
                 Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${ctx.packageName}"))

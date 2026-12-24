@@ -124,7 +124,7 @@ class ServerService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentTitle("Phone shared over Wi-Fi")
-            .setContentText("${i.url}  ·  PIN in Harbor Files")
+            .setContentText("${i.url}  ·  PIN in Reefora Files")
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Show QR", qr).build())

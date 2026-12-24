@@ -88,7 +88,7 @@ fun Sidebar(state: AppState) {
             Modifier.fillMaxHeight().statusBarsPadding().navigationBarsPadding()
                 .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp),
         ) {
-            Text("Harbor Files", Modifier.padding(start = 12.dp, top = 4.dp, bottom = 12.dp),
+            Text("Reefora Files", Modifier.padding(start = 12.dp, top = 4.dp, bottom = 12.dp),
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Row(
                 Modifier.fillMaxWidth().clip(CircleShape).background(c.surfaceVariant.copy(alpha = 0.6f))

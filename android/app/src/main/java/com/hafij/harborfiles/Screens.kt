@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -613,17 +614,30 @@ fun SettingsScreen(state: AppState) {
             Section("About")
             Card {
                 ListItem(
-                    headlineContent = { Text("Harbor Files $version") },
+                    headlineContent = { Text("Reefora Files $version") },
                     supportingContent = { Text("Part of Harbor. Your files stay on your phone unless you send or share them.") },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
                 ListItem(
                     headlineContent = { Text("What’s new") },
                     trailingContent = {
-                        if (newBadge) Text("NEW", color = MaterialTheme.colorScheme.primary)
+                        if (newBadge) NewTag()
                     },
                     modifier = Modifier.clickable { state.showWhatsNew = true },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+                var licence by remember { mutableStateOf(false) }
+                ListItem(
+                    headlineContent = { Text("Licences") },
+                    supportingContent = { Text("Ferry uses the rf-nearby library") },
+                    modifier = Modifier.clickable { licence = true },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+                if (licence) AlertDialog(
+                    onDismissRequest = { licence = false },
+                    title = { Text("rf-nearby") },
+                    text = { Text(remember { state.ctx.assets.open("rf-nearby-LICENSE.txt").bufferedReader().use { it.readText() } }, Modifier.verticalScroll(rememberScrollState())) },
+                    confirmButton = { TextButton(onClick = { licence = false }) { Text("Close") } },
                 )
             }
         }
@@ -677,7 +691,7 @@ fun ConnectScreen(state: AppState) {
                 if (i == null) {
                     Text("Let your PC open this phone over Wi-Fi.", fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(4.dp))
-                    Text("Starts an FTP server with a one-time PIN. Open it from Harbor on the PC (Other locations), or any FTP app.",
+                    Text("Starts an FTP server with a one-time PIN. Open it from Reefora Files on the PC (Other locations), or any FTP app.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     err?.let { Spacer(Modifier.height(8.dp)); Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     Spacer(Modifier.height(12.dp))
@@ -701,6 +715,10 @@ fun ConnectScreen(state: AppState) {
                     OutlinedButton(onClick = { ServerService.stop(state.ctx) }) { Text("Stop") }
                 }
             }
+        }
+        Section("Nearby devices")
+        Card {
+            NavRow("Ferry", Icons.Rounded.WifiTethering, if (Ferry.on) "On" else "Off") { state.push(Screen.Ferry(emptyList())) }
         }
         Row(Modifier.padding(start = 22.dp, end = 8.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Computers & servers", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
@@ -766,7 +784,7 @@ fun ConnectScreen(state: AppState) {
         val servers = state.prefs.servers
         Card {
             if (servers.isEmpty()) {
-                Text("Add your PC: on the PC open Harbor Files › Share over Wi-Fi, then scan its QR code, or tap + and type the address and PIN.",
+                Text("Add your PC: on the PC open Reefora Files › Share over Wi-Fi, then scan its QR code, or tap + and type the address and PIN.",
                     Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             servers.forEachIndexed { idx, s ->
@@ -785,7 +803,7 @@ fun ConnectScreen(state: AppState) {
                     Spacer(Modifier.width(18.dp))
                     Column(Modifier.weight(1f)) {
                         Text(s.name)
-                        Text("${if (s.type == "ftp") "FTP" else "Harbor (WebDAV)"} · ${s.host}:${s.port}", style = MaterialTheme.typography.bodySmall,
+                        Text("${if (s.type == "ftp") "FTP" else "Reefora (WebDAV)"} · ${s.host}:${s.port}", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Box {
@@ -837,7 +855,7 @@ private fun scanQr(state: AppState) {
                 return@addOnSuccessListener
             }
             val q = code.rawValue?.let(::parseConnectQr)
-            if (q == null) { state.toast("Not a Harbor QR code"); return@addOnSuccessListener }
+            if (q == null) { state.toast("Not a Reefora QR code"); return@addOnSuccessListener }
             val old = state.prefs.servers.firstOrNull { it.type == q.type && it.host == q.host && it.port == q.port }
             val s = Server(old?.id ?: UUID.randomUUID().toString(), q.type,
                 old?.name ?: if (q.type == "dav") "PC ${q.host}" else "FTP ${q.host}", q.host, q.port, q.user, q.path)
@@ -873,7 +891,7 @@ private fun ServerDialog(state: AppState, old: Server?, close: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(type == "dav", { type = "dav"; if (port == "2121") port = "8765" }, { Text("Harbor PC") })
+                    FilterChip(type == "dav", { type = "dav"; if (port == "2121") port = "8765" }, { Text("Reefora PC") })
                     FilterChip(type == "ftp", { type = "ftp"; if (port == "8765") port = "2121" }, { Text("FTP") })
                 }
                 OutlinedTextField(host, ::parseHost, label = { Text("Address (IP or http://ip:port)") }, singleLine = true)

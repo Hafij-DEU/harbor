@@ -91,6 +91,7 @@ sealed interface Screen {
     data object Trash : Screen
     data object Settings : Screen
     data object Search : Screen
+    data class Ferry(val paths: List<String>) : Screen
 }
 
 class AppState(val ctx: Context, val prefs: Prefs, val scope: CoroutineScope) {
@@ -102,7 +103,8 @@ class AppState(val ctx: Context, val prefs: Prefs, val scope: CoroutineScope) {
     var showWhatsNew by mutableStateOf(false)
     private val appInfo = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
     val appVersion: String = appInfo.versionName.orEmpty()
-    val newBadgeExpiresAt: Long = appInfo.lastUpdateTime + 3L * 24 * 60 * 60 * 1000
+    /** Three days from the first start of this version. */
+    val newBadgeExpiresAt: Long = prefs.firstStartOf(appVersion) + 3L * 24 * 60 * 60 * 1000
     var transferJob by mutableStateOf<Job?>(null)
         private set
     var rev by mutableIntStateOf(0)
@@ -158,6 +160,7 @@ class MainActivity : ComponentActivity() {
     private var resumes by mutableIntStateOf(0)
 
     private var askTab by mutableIntStateOf(-1)
+    private var askFerry by mutableStateOf(false)
 
     /** MeshDrop asked to open a paired device's folders (its local WebDAV address). */
     private var openDav by mutableStateOf<android.net.Uri?>(null)
@@ -170,16 +173,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() { super.onResume(); resumes++; PlayTemp.cleanup(); UsbLinkService.ensure(this) }
+    override fun onResume() { super.onResume(); resumes++; PlayTemp.cleanup(); UsbLinkService.ensure(this); FerryService.ensure(this) }
+    override fun onStart() { super.onStart(); visible = true }
+    override fun onStop() { visible = false; super.onStop() }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         askTab = intent.getIntExtra(EXTRA_TAB, -1)
+        askFerry = intent.getBooleanExtra(EXTRA_FERRY, false)
         takeDav(intent)
     }
 
     companion object {
         const val EXTRA_TAB = "tab"
+        const val EXTRA_FERRY = "ferry"
+        /** The user sees the app now, so no notification is needed. */
+        var visible = false
+            private set
         const val ACTION_OPEN_DAV = "com.hafij.harborfiles.action.OPEN_DAV"
     }
 
@@ -189,6 +199,7 @@ class MainActivity : ComponentActivity() {
         val prefs = Prefs(this)
         if (savedInstanceState == null) PlayTemp.cleanAll(this)     // played copies left from last time
         askTab = intent.getIntExtra(EXTRA_TAB, -1)
+        askFerry = savedInstanceState == null && intent.getBooleanExtra(EXTRA_FERRY, false)
         takeDav(intent)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         setContent {
@@ -208,6 +219,12 @@ class MainActivity : ComponentActivity() {
                         while (state.stack.size > 1) state.pop()
                         state.tab = askTab
                         askTab = -1
+                    }
+                }
+                LaunchedEffect(askFerry) {
+                    if (askFerry) {
+                        askFerry = false
+                        if (state.stack.last() !is Screen.Ferry) state.push(Screen.Ferry(emptyList()))
                     }
                 }
                 LaunchedEffect(openDav, allowed) {
@@ -233,7 +250,7 @@ class MainActivity : ComponentActivity() {
         ) {
             Icon(Icons.Rounded.Folder, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(16.dp))
-            Text("Harbor Files needs access to all files", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            Text("Reefora Files needs access to all files", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             Text(
                 "This lets it list, copy and share any kind of file on your phone. Nothing leaves the phone unless you send it.",
@@ -280,6 +297,7 @@ fun Root(state: AppState, onClose: () -> Unit) {
             Screen.Trash -> TrashScreen(state)
             Screen.Settings -> SettingsScreen(state)
             Screen.Search -> SearchScreen(state)
+            is Screen.Ferry -> FerryScreen(state, s.paths)
         }
         SnackbarHost(state.snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (side) 16.dp else 80.dp))
     }
@@ -292,7 +310,7 @@ fun Root(state: AppState, onClose: () -> Unit) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { exitPrompt = false },
             title = { Text("File transfer in progress") },
-            text = { Text("Closing Harbor Files will stop the transfer. Files that finished transferring will be kept.") },
+            text = { Text("Closing Reefora Files will stop the transfer. Files that finished transferring will be kept.") },
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = {
                     exitPrompt = false
@@ -310,6 +328,7 @@ fun Root(state: AppState, onClose: () -> Unit) {
         )
     }
     state.streamAsk?.let { StreamAskDialog(it) }
+    FerryQuestions(state)
     if (state.showWhatsNew) WhatsNewDialog(state)
 }
 
@@ -353,7 +372,7 @@ fun BusyDialog(label: String, onRequestClose: (() -> Unit)? = null) {
                     androidx.compose.material3.TextButton(
                         onClick = onRequestClose,
                         modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
-                    ) { Text("Close Harbor Files") }
+                    ) { Text("Close Reefora Files") }
                 }
             }
         }

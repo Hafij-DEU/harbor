@@ -13,8 +13,8 @@ android {
         applicationId = "com.hafij.harborfiles"
         minSdk = 29
         targetSdk = 35
-        versionCode = 29
-        versionName = "0.1.28"
+        versionCode = 32
+        versionName = "0.1.31"
     }
 
     signingConfigs {

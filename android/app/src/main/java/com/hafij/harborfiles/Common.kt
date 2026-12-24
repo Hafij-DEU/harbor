@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.AlertDialog
@@ -380,7 +381,7 @@ fun SelectionBar(state: AppState, fs: Fs, items: List<Entry>, done: () -> Unit) 
     val files = items.filter { !it.isDir }
     Surface(shadowElevation = 8.dp, color = MaterialTheme.colorScheme.surface) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            BarButton("Send", Icons.Rounded.Send, files.isNotEmpty()) { send = true }
+            BarButton("Send", Icons.Rounded.Send, files.isNotEmpty() || (fs.isLocal && items.isNotEmpty())) { send = true }
             BarButton("Move", Icons.AutoMirrored.Rounded.DriveFileMove, items.isNotEmpty()) {
                 state.clip = Clip(fs, items, move = true); done(); state.toast("Open a folder and tap Paste")
             }
@@ -409,7 +410,11 @@ fun SelectionBar(state: AppState, fs: Fs, items: List<Entry>, done: () -> Unit) 
             }
         }
     }
-    if (send) SendSheet(state, onDismiss = { send = false }) { meshdrop ->
+    if (send) SendSheet(state, files.isNotEmpty(), onDismiss = { send = false }, onFerry = if (fs.isLocal) ({
+        send = false
+        state.push(Screen.Ferry(items.map { it.path }))
+        done()
+    }) else null) { meshdrop ->
         send = false
         state.scope.launch { shareEntries(state, fs, files, meshdrop) }
         done()
@@ -436,18 +441,24 @@ fun SelectionBar(state: AppState, fs: Fs, items: List<Entry>, done: () -> Unit) 
 }
 
 @Composable
-fun SendSheet(state: AppState, onDismiss: () -> Unit, onPick: (meshdrop: Boolean) -> Unit) {
+fun SendSheet(state: AppState, hasFiles: Boolean, onDismiss: () -> Unit, onFerry: (() -> Unit)?, onPick: (meshdrop: Boolean) -> Unit) {
     val hasMesh = state.prefs.meshdrop && remember { meshdropInstalled(state.ctx) }
-    if (!hasMesh) { onPick(false); return }
+    if (!hasMesh && onFerry == null) { onPick(false); return }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Text("Send", Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
-        ListItem(
+        if (onFerry != null) ListItem(
+            headlineContent = { Text("Nearby device (Ferry)") },
+            supportingContent = { Text("Straight to a PC or phone in this network, encrypted") },
+            leadingContent = { Icon(Icons.Rounded.WifiTethering, null, tint = MaterialTheme.colorScheme.primary) },
+            modifier = Modifier.clickable { onFerry() },
+        )
+        if (hasMesh && hasFiles) ListItem(
             headlineContent = { Text("MeshDrop") },
             supportingContent = { Text("To your PC or other devices on the mesh") },
             leadingContent = { Icon(Icons.Rounded.Send, null, tint = MaterialTheme.colorScheme.primary) },
             modifier = Modifier.clickable { onPick(true) },
         )
-        ListItem(
+        if (hasFiles) ListItem(
             headlineContent = { Text("Other apps") },
             leadingContent = { Icon(Icons.Rounded.Share, null) },
             modifier = Modifier.clickable { onPick(false) },

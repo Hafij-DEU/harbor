@@ -10,3 +10,6 @@ docs/reference/
 # Rust build output.
 taskmgr-core-rs/target/
 files-core-rs/target/
+# Built by android/ferry/build.sh.
+android/app/src/main/jniLibs/
+android/ferry/target/

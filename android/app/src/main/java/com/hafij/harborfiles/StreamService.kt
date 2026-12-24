@@ -63,7 +63,7 @@ class StreamService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("Streaming from the PC")
-            .setContentText("Harbor Files passes the video to your player")
+            .setContentText("Reefora Files passes the video to your player")
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())
             .build()
