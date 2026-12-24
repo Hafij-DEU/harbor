@@ -408,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "harbor-taskmgr"
-version = "0.4.7"
+version = "0.4.9"
 dependencies = [
  "gtk4",
  "libadwaita",

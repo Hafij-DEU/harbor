@@ -28,11 +28,11 @@ def main():
         ICON,
         AppIndicator.IndicatorCategory.APPLICATION_STATUS,
     )
-    ind.set_title("Task Manager")
+    ind.set_title("Reefora Tasks")
     ind.set_status(AppIndicator.IndicatorStatus.ACTIVE)
 
     menu = Gtk.Menu()
-    open_item = Gtk.MenuItem(label="Open Task Manager")
+    open_item = Gtk.MenuItem(label="Open Reefora Tasks")
     open_item.connect("activate", lambda *_: subprocess.Popen(["harbor-taskmgr"]))
     menu.append(open_item)
 

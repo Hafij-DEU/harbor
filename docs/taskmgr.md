@@ -2,7 +2,7 @@
 
 <img src="../data/icons/io.github.hafij_deu.Harbor.TaskManager.svg" width="88" alt="Harbor Task Manager icon">
 
-# Harbor Task Manager
+# Reefora Tasks
 
 **A Windows 11-style Task Manager for GNOME.**
 

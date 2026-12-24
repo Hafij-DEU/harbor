@@ -39,7 +39,7 @@ control() {   # app version stage
         depends="$depends, libc6 (>= $glibc), libglib2.0-bin, systemd, xdg-utils, util-linux, coreutils"
         recommends="pkexec, network-manager, zram-tools, libnotify-bin"
         desc="Windows 11-style Task Manager for GNOME
- Harbor Task Manager: processes grouped by app with End task and
+ Reefora Tasks (formerly Harbor Task Manager): processes grouped by app with End task and
  Efficiency mode, live CPU / memory / swap / disk / network / GPU graphs,
  a Memory Sweep page (biggest apps, extra helper copies, files held in
  RAM in /tmp and /dev/shm, with suggestions to free memory), memory

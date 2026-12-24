@@ -75,7 +75,7 @@ impl View {
                     );
                 }
                 let (img, hint) = match key {
-                    "start_page" => ("go-home-symbolic", "The page Task Manager opens on"),
+                    "start_page" => ("go-home-symbolic", "The page Reefora Tasks opens on"),
                     "interval" => (
                         "power-profile-balanced-symbolic",
                         "How often the numbers and graphs refresh",
@@ -86,7 +86,7 @@ impl View {
                     ),
                     _ => (
                         "weather-clear-night-symbolic",
-                        "Style, opacity, rim and glare in Harbor Settings",
+                        "Style, opacity, rim and glare in Reefora Settings",
                     ),
                 };
                 card(&c, img, title, hint).append(&options(&opts, t(&s.cfg[key]), move |value| {
@@ -330,16 +330,16 @@ impl View {
             &c,
             "document-open-recent-symbolic",
             "What’s new",
-            "Recent Task Manager updates",
+            "Recent Reefora Tasks updates",
         )
         .append(&self.btn("go-next-symbolic", "", true, |v| v.news()));
-        card(&c, "help-about-symbolic", "About Task Manager", VERSION).append(&self.btn(
+        card(&c, "help-about-symbolic", "About Reefora Tasks", VERSION).append(&self.btn(
             "go-next-symbolic",
             "",
             true,
             |v| {
                 adw::AboutDialog::builder()
-                    .application_name("Harbor Task Manager")
+                    .application_name("Reefora Tasks")
                     .application_icon(ID)
                     .developer_name("Md. Hafijur Rahman")
                     .version(VERSION)

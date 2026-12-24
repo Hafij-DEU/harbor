@@ -1636,7 +1636,7 @@ class SettingsPage(Page):
         self.background_switch = switch(bool(st["run_in_background"]), self.app.set_background)
         body.append(section("General"))
         body.append(card_group(
-            Card("Default start page", "The page Task Manager opens on",
+            Card("Default start page", "The page Reefora Tasks opens on",
                  icon="go-home-symbolic", suffix=dd_page),
             Card("Real time update speed", "How often the numbers and graphs refresh",
                  icon="power-profile-balanced-symbolic", suffix=dd_speed),
@@ -1660,7 +1660,7 @@ class SettingsPage(Page):
                  suffix=dropdown(["Colourful", "Normal"],
                                  0 if st["colors"] != "normal" else 1,
                                  lambda i: self._set_colors("colorful" if i == 0 else "normal"))),
-            Card("Glass effect", "Style, opacity, rim and glare: Harbor Settings > Personalisation",
+            Card("Glass effect", "Style, opacity, rim and glare: Reefora Settings > Personalisation",
                  icon="weather-clear-night-symbolic", suffix=self._glass_dropdown(st)),
         ))
         body.append(section("Notifications"))
@@ -1687,9 +1687,9 @@ class SettingsPage(Page):
         body.append(card_group(
             Card("What’s new", "Changes in this version and the three before it", icon=None,
                  on_activate=lambda: whats_new.show(self.win, self.app.settings)),
-            Card("About Task Manager", "Version, license and credits", icon=None,
+            Card("About Reefora Tasks", "Version, license and credits", icon=None,
                  on_activate=lambda: about_dialog(
-                     self.win, "Harbor Task Manager", "io.github.hafij_deu.Harbor.TaskManager",
+                     self.win, "Reefora Tasks", "io.github.hafij_deu.Harbor.TaskManager",
                      "Monitor processes, performance, startup apps and services.")),
         ))
         self.scroller = sc
@@ -1830,8 +1830,8 @@ class BackgroundAppsPage(Page):
         self.box.append(self.note)
         own = Gtk.Box(spacing=12, margin_start=20, margin_end=20, margin_top=4, margin_bottom=8)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
-        text.append(label("Keep Task Manager running in background"))
-        text.append(label("Off: closing the window quits Task Manager", "hb-tm-sub"))
+        text.append(label("Keep Reefora Tasks running in background"))
+        text.append(label("Off: closing the window quits Reefora Tasks", "hb-tm-sub"))
         own.append(text)
         self.background_switch = switch(bool(self.app.settings["run_in_background"]),
                                         self.app.set_background)

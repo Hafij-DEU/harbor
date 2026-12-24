@@ -508,7 +508,7 @@ class DetailsPage(ProcTablePage):
 
 class TaskWindow(HarborWindow):
     def __init__(self, app):
-        super().__init__(app, "Task Manager", 1100, 720, icon=ICON)
+        super().__init__(app, "Reefora Tasks", 1100, 720, icon=ICON)
         self.app = app
         self.search = Gtk.SearchEntry(placeholder_text="Type a name, publisher, or PID to search",
                                       css_classes=["hb-search"], width_request=360,
@@ -768,7 +768,7 @@ class TaskWindow(HarborWindow):
         if critical:
             names = ", ".join(sorted({p.name for p in critical}))
             confirm(self, "End a critical process?",
-                    "%s is needed by your session or by Task Manager itself. Ending it can "
+                    "%s is needed by your session or by Reefora Tasks itself. Ending it can "
                     "close all your apps or log you out." % names, "End process", go)
         elif others:
             confirm(self, "End a process of another user?",
@@ -795,7 +795,7 @@ class TaskWindow(HarborWindow):
             return
         names = ", ".join(sorted({p.name for p in critical}))
         confirm(self, "Change a critical process?",
-                "%s is needed by your session or by Task Manager itself. Changing its "
+                "%s is needed by your session or by Reefora Tasks itself. Changing its "
                 "priority can make the whole desktop slow." % names, what, go,
                 destructive=False)
 
@@ -1079,7 +1079,7 @@ class App(Adw.Application):
         if self._restart_offered or not was_updated():
             return
         self._restart_offered = True
-        toast = Adw.Toast(title="Task Manager was updated", button_label="Restart", timeout=0)
+        toast = Adw.Toast(title="Reefora Tasks was updated", button_label="Restart", timeout=0)
         toast.connect("button-clicked", lambda *_: self.restart())
         self.win.toast.add_toast(toast)
 

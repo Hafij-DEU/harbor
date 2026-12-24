@@ -196,7 +196,7 @@ GLASS_OFF = pg.OFF
 GLASS_APP_CHOICES = ("harbor", "off", "soft", "strong", "planner", "custom")
 GLASS_APP_LABELS = (("harbor", "Same as global"), ("off", "Off"), ("soft", "Soft"),
                     ("strong", "Strong"), ("planner", "Lumina Glass"),
-                    ("custom", "Custom (Harbor Settings)"))
+                    ("custom", "Custom (Reefora Settings)"))
 
 
 harbor_config_path = pg.config_path

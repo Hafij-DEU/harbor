@@ -2,7 +2,7 @@
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
-  <vendor>Harbor</vendor>
+  <vendor>Reefora</vendor>
   <action id="io.github.hafij_deu.Harbor.swap">
     <description>Change swap, zram and zswap</description>
     <message>Authentication is required to change swap, zram and zswap</message>

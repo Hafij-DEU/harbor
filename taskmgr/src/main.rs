@@ -365,7 +365,7 @@ impl App {
                         "notify-send",
                         &[
                             "-a",
-                            "Harbor Task Manager",
+                            "Reefora Tasks",
                             "-u",
                             "critical",
                             "-A",
@@ -506,7 +506,7 @@ fn releases() -> Value {
 fn main() -> glib::ExitCode {
     let args: Vec<_> = env::args().collect();
     if args.iter().any(|a| a == "--version") {
-        println!("Harbor Task Manager {VERSION}");
+        println!("Reefora Tasks {VERSION}");
         return glib::ExitCode::SUCCESS;
     }
     if args.get(1).is_some_and(|x| x == "sweep-report") {
@@ -700,7 +700,7 @@ impl View {
             .application(app)
             .default_width(1100)
             .default_height(720)
-            .title("Task Manager")
+            .title("Reefora Tasks")
             .icon_name(ID)
             .build();
         win.add_css_class("hb-window");
@@ -709,7 +709,7 @@ impl View {
         bar.set_decoration_layout(Some(":minimize,maximize,close"));
         let title = h(8);
         title.append(&icon(ID));
-        title.append(&label("Task Manager", "hb-small"));
+        title.append(&label("Reefora Tasks", "hb-small"));
         bar.pack_start(&title);
         let search = gtk::SearchEntry::new();
         search.set_width_request(360);
@@ -818,7 +818,7 @@ impl View {
         apps.insert(
             "harbor-taskmgr".into(),
             (
-                "Harbor Task Manager".into(),
+                "Reefora Tasks".into(),
                 Some(gio::ThemedIcon::new(ID).upcast()),
             ),
         );

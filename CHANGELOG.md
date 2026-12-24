@@ -1,3 +1,11 @@
+## Reefora Tasks 0.4.9
+
+- The icon you know is back, with a small coral added.
+
+## Reefora Tasks 0.4.8
+
+- Harbor Task Manager is now called **Reefora Tasks** and has a new icon. Your settings and app history stay as they are.
+
 ## Harbor Files 0.6.4
 
 - A calmer look with Lumina Glass: a soft pearl window with near-white panels instead of the pink wash. Your accent colour stays on selections, buttons and drive bars.

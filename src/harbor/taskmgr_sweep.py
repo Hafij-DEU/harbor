@@ -34,7 +34,7 @@ from . import taskmgr_proc as tp
 PROC = "/proc"
 UID = os.getuid()
 CLK_TCK = tp.CLK_TCK
-SELF_NAME = "Task Manager"
+SELF_NAME = "Reefora Tasks"
 # tmpfs folders whose files may be removed. /run/user/<uid> also lives in RAM,
 # but it holds the session's sockets (D-Bus, Wayland, PipeWire), so it is never offered.
 FILE_ROOTS = ("/tmp", "/dev/shm")
@@ -914,7 +914,7 @@ SWAP_ERRORS = {
     2: "The helper refused these values",
     3: "Not enough free disk space for that swap file",
     4: "Not enough free RAM to take back what is in swap now. Close some apps first",
-    5: "Swap files on btrfs need extra steps, so Task Manager leaves them alone",
+    5: "Swap files on btrfs need extra steps, so Reefora Tasks leaves them alone",
     6: "zram-tools is not installed",
     7: "This kernel has no zswap",
     8: "apt-get failed. Check the internet connection and try again",
@@ -1150,7 +1150,7 @@ def report(as_json=False, out=None):
         w(f"  {fmt_size(g.mem):>9}  {g.title} ({n} process{'es' if n != 1 else ''}{extra})")
         for e in g.extras:
             w(f"  {fmt_size(e.mem):>9}    of it: extra copy, PID {e.root.pid} "
-              f"({g.extra_note}); end it in Task Manager > Memory Sweep")
+              f"({g.extra_note}); end it in Reefora Tasks > Memory Sweep")
     for mp, n in hidden_usage(all_items, snap.mounts).items():
         w(f"      {mp}: {fmt_size(n)} of it is not visible as files (kept open by running apps)")
     if items:
