@@ -18,6 +18,7 @@ mod advanced;
 mod app;
 mod cleaner;
 mod desktop;
+mod device_count;
 mod hub;
 mod icons;
 mod inventory;

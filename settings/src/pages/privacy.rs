@@ -41,6 +41,24 @@ pub fn privacy(app: &mut App, ui: &mut Ui) {
     }
     spacer(ui, 16.0);
 
+    widgets::section_label(ui, &pal, "This app");
+    widgets::card(ui, &pal, |ui| {
+        let mut on = crate::device_count::enabled();
+        let outcome = widgets::row(
+            ui,
+            &pal,
+            pal.accent,
+            Icon::Shield,
+            crate::device_count::TITLE,
+            crate::device_count::HINT,
+            Right::Switch(&mut on),
+        );
+        if outcome.toggled() {
+            crate::device_count::set_enabled(on);
+        }
+    });
+    spacer(ui, 16.0);
+
     widgets::section_label(ui, &pal, "Security");
     widgets::card(ui, &pal, |ui| {
         let mut on = app.privacy.screen_lock;

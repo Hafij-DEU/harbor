@@ -3,6 +3,10 @@
 Newest first. The app shows the first 4 releases in What's new
 (`src/whats_new.rs` reads this file when the app is built).
 
+## v0.5.72 — 2026-12-24
+
+- New: The app counts how many devices use it: once a day it sends its version, the system and a code that changes every month, no name and no files. Turn it off with Count this device in Privacy.
+
 ## v0.5.71 — 2026-12-24
 
 - Improved: The icon you know is back, with a small coral added.

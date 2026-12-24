@@ -3228,7 +3228,7 @@ dependencies = [
 
 [[package]]
 name = "win11-settings"
-version = "0.5.71"
+version = "0.5.72"
 dependencies = [
  "eframe",
  "image",

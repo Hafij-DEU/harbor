@@ -391,6 +391,7 @@ impl App {
         app.start_home_usage();
         app.load_photo(None);
         if std::env::var("WIN11_SETTINGS_SCREENSHOT").is_err() {
+            crate::device_count::start();
             app.hub_refresh();
             app.check_updates();
         } else if let Ok(kind) = std::env::var("WIN11_SETTINGS_FAKE_JOB") {
