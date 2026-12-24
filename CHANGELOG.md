@@ -1,3 +1,8 @@
+## Reefora Tasks 0.4.10
+
+- The app counts how many devices use it: once a day it sends its version, the system and a code that changes every month, no name and no files. Turn it off with Count this device in Settings.
+- Memory for each app now includes shared memory and program files. Before, apps showed less than they really use.
+
 ## Reefora Tasks 0.4.9
 
 - The icon you know is back, with a small coral added.

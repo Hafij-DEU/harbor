@@ -50,6 +50,8 @@ def _load_rust_core():
 CLK_TCK = os.sysconf("SC_CLK_TCK")
 PAGE_SIZE = os.sysconf("SC_PAGE_SIZE")
 PF_KTHREAD = 0x00200000
+PSS_BUDGET = 0.04   # seconds per sample spent on reading PSS
+PSS_MAX_AGE = 5.0   # seconds before a process's PSS is read again
 
 DRY_RUN = os.environ.get("HARBOR_DRY_RUN") == "1"
 ACTION_LOG = []  # what dry-run actions would have done (tests read it)
@@ -254,6 +256,13 @@ def parse_status(data):
     return {"uid": uid, "rss_anon": anon * 1024, "rss_shmem": shmem * 1024,
             "vm_rss": _kb_field(data, b"VmRSS:") * 1024,
             "private": (anon + shmem) * 1024}
+
+
+def parse_pss(data):
+    """PSS in bytes from /proc/PID/smaps_rollup, or None when it has none."""
+    if not data or b"\nPss:" not in data:
+        return None
+    return _kb_field(data, b"Pss:") * 1024
 
 
 def parse_io(data):
@@ -567,7 +576,7 @@ class Proc:
     """One live process (pid + start time) and its latest readings."""
     __slots__ = ("pid", "start", "comm", "name", "argv", "exe", "uid", "state", "ppid",
                  "threads", "nice", "ticks", "cpu", "mem", "rss", "disk", "io_total",
-                 "io_ok", "io_time", "mem_time", "cgroup", "unit", "app", "kernel",
+                 "io_ok", "io_time", "mem_time", "resident", "pss_extra", "pss_time", "cgroup", "unit", "app", "kernel",
                  "first_seen", "cpu_seconds", "disk_delta", "ticks_delta", "nfds",
                  "conns")
 
@@ -592,6 +601,9 @@ class Proc:
         self.io_ok = True
         self.io_time = now
         self.mem_time = 0.0
+        self.resident = 0      # anonymous + shared memory from status
+        self.pss_extra = None  # PSS minus resident at the last PSS reading
+        self.pss_time = 0.0
         self.cgroup = ""
         self.unit = ""
         self.app = None
@@ -602,6 +614,15 @@ class Proc:
         self.ticks_delta = 0
         self.nfds = None  # open file descriptors (own processes only)
         self.conns = None  # active network connections (own processes only)
+
+    def set_resident(self, resident):
+        self.resident = resident
+        self.mem = max(0, resident + (self.pss_extra or 0))
+
+    def set_pss(self, pss, now):
+        self.pss_extra = pss - self.resident
+        self.pss_time = now
+        self.mem = pss
 
     @property
     def cmdline(self):
@@ -670,6 +691,29 @@ class ProcSampler:
         else:
             p.app = None
 
+    def _refresh_pss(self, now):
+        """Correct memory to PSS: shared pages split between their users, so the
+        processes of an app add up to the RAM it really holds.
+
+        smaps_rollup makes the kernel walk the page tables (about 3 ms for each
+        process), so only a few are read per sample: new processes first, the
+        largest of them leading, then the longest-unread ones. In between, the
+        last PSS moves with the cheap status reading. Processes of other users
+        are not readable and keep the status figure."""
+        own = [p for p in self.procs.values() if not p.kernel and p.uid == self.my_uid
+               and (p.pss_extra is None or now - p.pss_time >= PSS_MAX_AGE)]
+        own.sort(key=lambda p: (p.pss_extra is not None, p.pss_time, -p.rss))
+        end = time.perf_counter() + PSS_BUDGET
+        for p in own:
+            pss = parse_pss(read_bytes(self._path(p.pid, "smaps_rollup")))
+            if pss is None:  # ended, or not readable: try again later
+                p.pss_extra = p.pss_extra or 0
+                p.pss_time = now
+            else:
+                p.set_pss(pss, now)
+            if time.perf_counter() >= end:
+                break
+
     def _rust_scan(self):
         fn = _load_rust_core()
         if fn is None:
@@ -687,6 +731,11 @@ class ProcSampler:
             free_fn(ptr)
 
     def sample(self):
+        procs = self._sample()
+        self._refresh_pss(self.last)
+        return procs
+
+    def _sample(self):
         now = self.clock()
         elapsed = (now - self.last) if self.last is not None else 0.0
         self.last = now
@@ -726,13 +775,13 @@ class ProcSampler:
                 if fresh:
                     if row["uid"] >= 0:
                         p.uid = row["uid"]
-                    p.mem = row["private"]
+                    p.set_resident(row["private"])
                     p.rss = st.rss
                     p.mem_time = now
                     self._fill_identity(p)
                 else:
                     if st.rss != p.rss or now - p.mem_time > 5.0:
-                        p.mem = row["private"]
+                        p.set_resident(row["private"])
                         p.rss = st.rss
                         p.mem_time = now
                     if now - p.first_seen < 5.0:
@@ -803,7 +852,7 @@ class ProcSampler:
                 if sdata:
                     s = parse_status(sdata)
                     p.uid = s["uid"]
-                    p.mem = s["private"]
+                    p.set_resident(s["private"])
                 p.rss = st.rss
                 p.mem_time = now
                 self._fill_identity(p)
@@ -811,7 +860,7 @@ class ProcSampler:
                 if st.rss != p.rss or now - p.mem_time > 5.0:
                     sdata = read_bytes(self._path(pid, "status"))
                     if sdata:
-                        p.mem = parse_status(sdata)["private"]
+                        p.set_resident(parse_status(sdata)["private"])
                     p.rss = st.rss
                     p.mem_time = now
                 if now - p.first_seen < 5.0:

@@ -111,6 +111,12 @@ docs/            guides and screenshots
 design/          app icon sources
 ```
 
+## Privacy
+
+Once a day the app tells the developer that one more device uses it: the app's version, the system and a
+code that changes every month. No name, file or address is stored, and nothing is sent on the first day.
+**Count this device** in the settings of each app turns it off.
+
 ## Licence
 
 [MIT](LICENSE) © Md. Hafijur Rahman

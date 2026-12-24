@@ -76,7 +76,7 @@ build() {
         native="${CARGO_TARGET_DIR:-taskmgr/target}/release"
         glibc=$(objdump -T taskmgr-core-rs/target/release/libharbor_taskmgr_core.so "$native/harbor-swap" "$native/harbor-process" | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -1 | cut -d_ -f2)
         lib="$stage/usr/lib/harbor-$a/harbor"
-        for f in src/harbor/common.py src/harbor/planner_glass.py src/harbor/"$a".py src/harbor/"$a"_*.py; do
+        for f in src/harbor/common.py src/harbor/device_count.py src/harbor/planner_glass.py src/harbor/"$a".py src/harbor/"$a"_*.py; do
             [ -f "$f" ] && install -Dm644 "$f" "$lib/$(basename "$f")"
         done
         sed "s/^VERSION = .*/VERSION = \"$v\"/" src/harbor/__init__.py > "$lib/__init__.py"
@@ -87,7 +87,7 @@ build() {
         install -Dm755 "bin/harbor-$a" "$stage/usr/bin/harbor-$a"
     else
         lib="$stage/usr/lib/harbor-$a/harbor"
-        for f in src/harbor/common.py src/harbor/planner_glass.py src/harbor/"$a".py src/harbor/"$a"_*.py; do
+        for f in src/harbor/common.py src/harbor/device_count.py src/harbor/planner_glass.py src/harbor/"$a".py src/harbor/"$a"_*.py; do
             [ -f "$f" ] && install -Dm644 "$f" "$lib/$(basename "$f")"
         done
         # this package's version becomes VERSION (About dialogs)

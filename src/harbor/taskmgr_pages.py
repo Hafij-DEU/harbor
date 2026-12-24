@@ -1682,6 +1682,13 @@ class SettingsPage(Page):
         self.optimization = MemoryOptimization(self)
         for w in self.optimization.widgets:
             body.append(w)
+        from . import device_count
+        path = device_count.harbor_path("tasks")
+        body.append(section("Privacy"))
+        body.append(card_group(
+            Card(device_count.SETTING, device_count.SETTING_HINT, icon=None,
+                 suffix=switch(device_count.enabled(path), lambda on: device_count.set_enabled(path, on))),
+        ))
         body.append(section("About"))
         from . import taskmgr_whats_new as whats_new
         body.append(card_group(

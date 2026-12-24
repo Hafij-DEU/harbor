@@ -11,7 +11,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
-from . import common  # noqa: E402
+from . import VERSION, common, device_count  # noqa: E402
 from . import taskmgr_proc as tp  # noqa: E402
 from . import taskmgr_store as ts  # noqa: E402
 from . import taskmgr_sweep as ms  # noqa: E402
@@ -430,7 +430,7 @@ class DetailsPage(ProcTablePage):
             Col("cpu", "CPU", lambda i: "%.1f" % i.cpu if i.cpu < 9.95 else "%.0f" % i.cpu,
                 width=62, kind="num", heat=lambda i: i.cpu / 100 * 1.6,
                 sort=key_sorter(lambda i: i.cpu)),
-            Col("mem", "Memory (private)", lambda i: "{:,} K".format(i.mem // 1024),
+            Col("mem", "Memory", lambda i: "{:,} K".format(i.mem // 1024),
                 width=128, kind="num", heat=lambda i: i.mem / mem_total() * 3,
                 sort=key_sorter(lambda i: i.mem)),
             Col("threads", "Threads", lambda i: str(i.threads), width=74, kind="num",
@@ -460,7 +460,7 @@ class DetailsPage(ProcTablePage):
 
     def on_tick(self):
         col = self.table.cv.get_sorter().get_primary_sort_column()
-        if col is not None and col.get_title() in ("CPU", "Memory (private)", "Threads",
+        if col is not None and col.get_title() in ("CPU", "Memory", "Threads",
                                                     "Open files"):
             col.get_sorter().changed(Gtk.SorterChange.DIFFERENT)
         self.sync_actions()
@@ -889,7 +889,7 @@ class TaskWindow(HarborWindow):
                  ("Started", started.format("%x %X") if started else "?"),
                  ("Threads", p.threads),
                  ("Priority", "%s (nice %d)" % (tp.priority_name(p.nice), p.nice)),
-                 ("Memory (private)", fmt_mem(p.mem)),
+                 ("Memory", fmt_mem(p.mem)),
                  ("CPU time", ts.format_cpu_time(p.ticks / tp.CLK_TCK)),
                  ("Open files", "—" if p.nfds is None else p.nfds),
                  ("Network connections", "—" if p.conns is None else p.conns),
@@ -1054,6 +1054,9 @@ class App(Adw.Application):
         self.win.set_visible(True)
         self.win.present()
         self._stop_tray()
+        if not getattr(self, "_counting", False):
+            self._counting = True
+            device_count.start("reefora-tasks", VERSION, device_count.harbor_path("tasks"))
         if whats_new.pending(self.settings):
             GLib.idle_add(self._show_whats_new)
 

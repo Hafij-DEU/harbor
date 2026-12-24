@@ -3,6 +3,8 @@ import os
 import sys
 import time
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from harbor import taskmgr_model as tm  # noqa: E402
@@ -113,3 +115,50 @@ def test_background_remove_rules():
     assert r({"remembered": True}, "Not running")
     assert not r({"remembered": True}, "Running")
     assert not r({}, "Not running")
+
+
+def fake_proc(root, pid, anon, shmem, pss, rss=100):
+    d = root / str(pid)
+    d.mkdir(exist_ok=True)
+    fields = ["S", "1"] + ["0"] * 15 + ["1", "0", "5", "4096", str(rss)]
+    (d / "stat").write_text("%d (app) %s\n" % (pid, " ".join(fields)))
+    (d / "status").write_text("Name:\tapp\nUid:\t%d 0 0 0\nVmRSS:\t%d kB\nRssAnon:\t%d kB\n"
+                              "RssShmem:\t%d kB\n" % (os.getuid(), anon + shmem, anon, shmem))
+    if pss is not None:
+        (d / "smaps_rollup").write_text("0-1 ---p 0 00:00 0 [rollup]\nRss: 9 kB\nPss: %d kB\n"
+                                        "Pss_Anon: 1 kB\n" % pss)
+
+
+@pytest.mark.parametrize("rust", [True, False])
+def test_memory_is_pss_and_follows_growth(tmp_path, monkeypatch, rust):
+    if not rust:
+        monkeypatch.setattr(tp, "_RUST_CORE", None)
+    elif tp._load_rust_core() is None:
+        pytest.skip("Rust core not built")
+    now = [100.0]
+    s = tp.ProcSampler(root=str(tmp_path), ncpu=1, clock=lambda: now[0])
+    fake_proc(tmp_path, 10, 100, 50, 400)
+    fake_proc(tmp_path, 11, 100, 50, None)  # not readable: anonymous + shared
+    procs = s.sample()
+    assert procs[10].mem == 400 * 1024
+    assert procs[11].mem == 150 * 1024
+    # grows between two PSS readings
+    now[0] += 1
+    fake_proc(tmp_path, 10, 300, 50, 999, rss=150)
+    assert s.sample()[10].mem == 600 * 1024
+    now[0] += tp.PSS_MAX_AGE
+    assert s.sample()[10].mem == 999 * 1024
+
+
+def test_pss_reading_is_limited_and_reaches_every_process(tmp_path, monkeypatch):
+    monkeypatch.setattr(tp, "PSS_BUDGET", 0)  # one process per sample
+    now = [100.0]
+    s = tp.ProcSampler(root=str(tmp_path), ncpu=1, clock=lambda: now[0])
+    for pid in range(10, 15):
+        fake_proc(tmp_path, pid, 100, 0, 200, rss=pid)
+    s.sample()
+    assert [p.pid for p in s.procs.values() if p.mem == 200 * 1024] == [14]  # largest first
+    for _ in range(4):
+        now[0] += 2
+        s.sample()
+    assert all(p.mem == 200 * 1024 for p in s.procs.values())

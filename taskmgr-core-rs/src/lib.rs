@@ -109,7 +109,8 @@ fn parse_status_uid_private(data: &[u8]) -> (i32, u64) {
     }
     let anon = parse_kb_field(&text, "RssAnon:");
     let rss = parse_kb_field(&text, "VmRSS:");
-    let private = anon.or(rss).unwrap_or(0);
+    let shmem = parse_kb_field(&text, "RssShmem:").unwrap_or(0);
+    let private = anon.map(|a| a + shmem).or(rss).unwrap_or(0);
     (uid, private)
 }
 
@@ -217,5 +218,17 @@ pub extern "C" fn harbor_tm_free_string(ptr: *mut c_char) {
         unsafe {
             let _ = CString::from_raw(ptr);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_memory_is_counted() {
+        let s = b"Name:\tx\nUid:\t7 7 7 7\nVmRSS:\t900 kB\nRssAnon:\t100 kB\nRssFile:\t750 kB\nRssShmem:\t50 kB\n";
+        assert_eq!(parse_status_uid_private(s), (7, 150 * 1024));
+        assert_eq!(parse_status_uid_private(b"Uid:\t7\nVmRSS:\t9 kB\n"), (7, 9 * 1024));
     }
 }

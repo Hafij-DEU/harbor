@@ -253,7 +253,7 @@ def scan_procs(proc=PROC):
 def procs_from_sampler(sampled, btime, proc=PROC):
     """Sweep processes from Task Manager's ProcSampler readings: identity
     (pid, parent, uid, exe, argv, start) is reused, memory (PSS / swap) is
-    read fresh because the sampler tracks private memory instead."""
+    read fresh because the sampler has no swap and refreshes PSS in turns."""
     out = []
     for p in list(sampled.values()):
         if p.kernel:
