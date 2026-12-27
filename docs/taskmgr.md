@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../data/icons/io.github.hafij_deu.Harbor.TaskManager.svg" width="88" alt="Harbor Task Manager icon">
+<img src="../data/icons/io.github.hafij_deu.Harbor.TaskManager.svg" width="88" alt="Reefora Tasks icon">
 
 # Reefora Tasks
 

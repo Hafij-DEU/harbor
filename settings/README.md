@@ -18,6 +18,8 @@
 
 ![Settings](assets/screenshot.png)
 
+![Personalisation](assets/personalisation.png)
+
 It paints its own Fluent-style chrome (title bar, sidebar, cards, toggles,
 sliders) and drives the real Ubuntu stack underneath: `gsettings`/`dconf`,
 `wpctl`/`pactl`, `nmcli`, `bluetoothctl`, `powerprofilesctl`,
@@ -95,7 +97,7 @@ inventory, uninstalls, cleaner and disk bar work on their own
 | Personalisation | Light, dark and “follow Ubuntu” modes; 8 accent swatches plus any custom colour; wallpaper picker applied to light/dark/lock screens; pointer size; writes the theme and accent back to GNOME; [glass effects](#glass-effects) |
 | Desktop & windows | Taskbar and dock (position, auto-hide, icon size), title-bar buttons and actions, window focus and placement, hot corner, workspaces, desktop icons, fonts and antialiasing |
 | Extensions | Every GNOME Shell extension with on/off switches and a master switch, install from extensions.gnome.org or a `.zip`, remove with confirmation, open each extension's own settings; Fusion Desk options are edited in place |
-| Apps | Windows-11–style tab bar — **My Apps**, **Updates** (badged with pending apt + App Hub updates), **Library** and **All Apps**. The first two manage the App Hub catalogue exactly as App Hub 1.7 reports it — real app icons, per-app errors, stale-cache markers, update-all, install/update/open/uninstall; **Library** groups the GitHub projects publishing .deb releases by owner with Install/Update/Open/Remove-from-Library, then lists **Saved installs** (App Hub's Favorites: Deb, Snap, Flatpak and catalogue recipes) with one-click install through PolicyKit; **All Apps** lists every installed apt/snap/flatpak/local app with icon, version, source, size and Open/Uninstall (protected system packages are marked and cannot be removed) |
+| Apps | Windows-11–style tab bar — **My Apps**, **Updates** (badged with pending apt + Reefora Hub updates), **Library** and **All Apps**. The first two manage the Reefora Hub catalogue exactly as Reefora Hub 1.7 reports it — real app icons, per-app errors, stale-cache markers, update-all, install/update/open/uninstall; **Library** groups the GitHub projects publishing .deb releases by owner with Install/Update/Open/Remove-from-Library, then lists **Saved installs** (Reefora Hub's Favorites: Deb, Snap, Flatpak and catalogue recipes) with one-click install through PolicyKit; **All Apps** lists every installed apt/snap/flatpak/local app with icon, version, source, size and Open/Uninstall (protected system packages are marked and cannot be removed) |
 | Accounts | User, groups, home and shell; change the account name (AccountsService), change the password (PolicyKit), automatic sign-in toggle |
 | Accessibility | Text size (also writes GNOME’s scale), large text, visual alerts, animations, sticky keys, mouse keys — every switch writes `gsettings` and takes effect immediately |
 | Mouse & touchpad | Pointer speed, pointer size, natural scrolling, left-handed, tap to click, two-finger scrolling, disable while typing |

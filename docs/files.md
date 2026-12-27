@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="../data/icons/io.github.hafij_deu.Harbor.Files.svg" width="88" alt="Harbor Files icon">
+<img src="../data/icons/io.github.hafij_deu.Harbor.Files.svg" width="88" alt="Reefora Files icon">
 
 # Reefora Files
 
-Formerly Harbor Files. The pictures show version 0.6.
+Formerly Harbor Files. The first two pictures show the current version, the others version 0.6.
 
 **A Windows 11-style file manager for GNOME.**
 
@@ -17,7 +17,7 @@ Formerly Harbor Files. The pictures show version 0.6.
 
 ---
 
-![Harbor Files home](files-home-light.png)
+![Reefora Files home](files-home-light.png)
 
 ## Contents
 
@@ -92,15 +92,15 @@ Open chosen folders from a phone or another computer, in a web browser or as a W
 - A 6-digit PIN protects each session. Five wrong tries lock it for 5 minutes.
 - Folders are read-only unless you turn uploads on. Uploads never overwrite a file.
 - Sharing never starts by itself and stops after 30 minutes (you can change this).
-- The QR code carries the PIN: the phone camera opens the page and signs in. [Harbor Files for Android](../android/README.md) connects with no typing.
-- Sharing keeps going after you quit Harbor Files. A **Send by Wi-Fi** tray icon shows the QR code and PIN, copies the address and stops the share.
+- The QR code carries the PIN: the phone camera opens the page and signs in. [Reefora Files for Android](../android/README.md) connects with no typing.
+- Sharing keeps going after you quit Reefora Files. A **Send by Wi-Fi** tray icon shows the QR code and PIN, copies the address and stops the share.
 
 ## Scan phone QR
 
-Open Harbor Files for Android's storage in a new tab over FTP. The PIN is never saved.
+Open Reefora Files for Android's storage in a new tab over FTP. The PIN is never saved.
 
 - **Scan with this PC**: hold the phone's QR code up to the webcam. Virtual cameras such as v4l2loopback are skipped.
-- **Scan with the phone**: the PC shows a one-time code for 5 minutes. Scan it in Harbor Files › Connect; the phone shares itself and sends its address and PIN back. Needs the Android app 0.1.2 or later.
+- **Scan with the phone**: the PC shows a one-time code for 5 minutes. Scan it in Reefora Files › Connect; the phone shares itself and sends its address and PIN back. Needs the Android app 0.1.2 or later.
 
 ## Gallery
 
@@ -139,7 +139,7 @@ sudo apt install ./harbor-files_*_all.deb
 harbor-files [folder]
 ```
 
-Get the `.deb` from [Releases](https://github.com/Hafij-DEU/harbor/releases?q=files-v&expanded=true). Harbor Files does not make itself your default file manager.
+Get the `.deb` from [Releases](https://github.com/Hafij-DEU/harbor/releases?q=files-v&expanded=true). Reefora Files does not make itself your default file manager.
 
 ---
 

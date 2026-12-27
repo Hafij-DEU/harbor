@@ -42,20 +42,20 @@ Each app is a separate package with its own version. Release tags are `files-v�
 
 <table>
 <tr>
-<td width="50%"><a href="docs/files.md"><img src="docs/files-home-light.png" alt="Reefora Files home page"></a><br><sub><b>Files</b>: Home with Quick access and recent files</sub></td>
+<td width="50%"><a href="docs/files.md"><img src="docs/files-home-light.png" alt="Reefora Files home page"></a><br><sub><b>Files</b>: This PC with Quick access and drives</sub></td>
 <td width="50%"><a href="docs/files.md#file-type-icons"><img src="docs/files-type-icons.png" alt="Reefora Files file-type icons"></a><br><sub><b>Files</b>: an icon for every file extension</sub></td>
 </tr>
 <tr>
-<td><a href="docs/taskmgr.md"><img src="docs/taskmgr-processes.png" alt="Task Manager processes"></a><br><sub><b>Task Manager</b>: Processes grouped by Apps, Background and System</sub></td>
+<td><a href="docs/taskmgr.md"><img src="docs/taskmgr-sweep-light.png" alt="Reefora Tasks Memory Sweep"></a><br><sub><b>Tasks</b>: Memory Sweep</sub></td>
 <td><a href="settings/README.md"><img src="settings/assets/screenshot.png" alt="Reefora Settings"></a><br><sub><b>Settings</b>: System page</sub></td>
 </tr>
 <tr>
-<td><a href="docs/taskmgr.md#performance"><img src="docs/taskmgr-performance-cpu.png" alt="Task Manager CPU graph"></a><br><sub><b>Task Manager</b>: Performance › CPU</sub></td>
-<td><a href="docs/files.md#share-over-wi-fi"><img src="docs/files-share-wifi.png" alt="Share over Wi-Fi"></a><br><sub><b>Files</b>: Share over Wi-Fi with a QR code and PIN</sub></td>
+<td><a href="docs/taskmgr.md#performance"><img src="docs/taskmgr-performance-cpu.png" alt="Reefora Tasks CPU graph"></a><br><sub><b>Tasks</b>: Performance › CPU</sub></td>
+<td><a href="docs/files.md"><img src="docs/files-pictures.png" alt="A folder with pictures"></a><br><sub><b>Files</b>: a folder with pictures</sub></td>
 </tr>
 </table>
 
-More pictures are in the [Files guide](docs/files.md#gallery) and the [Task Manager guide](docs/taskmgr.md#gallery).
+More pictures are in the [Files guide](docs/files.md#gallery) and the [Tasks guide](docs/taskmgr.md#gallery).
 
 ## Install
 
