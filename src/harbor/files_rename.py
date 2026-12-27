@@ -1,4 +1,4 @@
-"""Harbor Files: batch rename (like PowerRename).
+"""Reefora Files: batch rename (like PowerRename).
 
 plan() is pure: old names + rules -> new names and one error per row.
 apply() renames in two steps (old -> temporary -> new) so swaps and chains

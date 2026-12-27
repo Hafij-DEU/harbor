@@ -316,6 +316,7 @@ impl App {
         self.confirm_dialog(ctx, pal);
         crate::welcome::show(self, ctx, pal);
         crate::whats_new::show(self, ctx, pal);
+        crate::update_prompt::show(self, ctx, pal);
     }
 
     pub(crate) fn wifi_dialog(&mut self, ctx: &Context, pal: &Palette) {
@@ -478,7 +479,7 @@ impl App {
                 ui.add_space(2.0);
                 ui.label(
                     egui::RichText::new(
-                        "What App Hub found: leftover files, unused packages and caches. Pick what to remove.",
+                        "What Reefora Hub found: leftover files, unused packages and caches. Pick what to remove.",
                     )
                     .font(regular(12.0))
                     .color(pal.text_faint),

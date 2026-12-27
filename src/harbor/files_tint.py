@@ -1,4 +1,4 @@
-"""Harbor Files: folder colours and emblems for the Modern icon set.
+"""Reefora Files: folder colours and emblems for the Modern icon set.
 
 The bundled folder icons (harbor-folder*.svg) are yellow. A colour (the
 Folder colour setting, or a per-folder colour from Customize folder) is

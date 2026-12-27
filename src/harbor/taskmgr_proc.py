@@ -1,4 +1,4 @@
-"""Process and system samplers for Harbor Task Manager.
+"""Process and system samplers for Reefora Tasks.
 
 Pure Python, no GTK: everything reads /proc and /sys under a root path so
 the tests can point it at a fake tree. The samplers keep their previous

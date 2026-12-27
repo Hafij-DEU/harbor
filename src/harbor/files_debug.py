@@ -1,4 +1,4 @@
-"""Harbor Files: main-loop stall watchdog (HARBOR_DEBUG_STALLS=1).
+"""Reefora Files: main-loop stall watchdog (HARBOR_DEBUG_STALLS=1).
 
 A GLib timeout on the main loop bumps a heartbeat every 25 ms. A watcher
 thread checks it; when the heartbeat is older than the threshold it grabs

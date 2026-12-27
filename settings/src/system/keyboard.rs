@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 
 use super::clean_error;
 
-const HELPER: &str = "/usr/local/lib/win11-settings/harbor-keyboard-apply";
+const HELPER: &str = "/usr/local/lib/reefora-settings/harbor-keyboard-apply";
 const SERVICE: &str = "harbor-keyboardd.service";
 /// Toggle Internal Keyboard's own stuck-Shift watchdog.
 const TOGGLE_WATCHDOG: &str = "toggle-internal-keyboard-watchdog.service";

@@ -1,4 +1,4 @@
-"""List models for Harbor Task Manager.
+"""List models for Reefora Tasks.
 
 One Item per process is shared by the Processes tree, the Details list and
 the Users tree. Every refresh updates the existing items in place and only

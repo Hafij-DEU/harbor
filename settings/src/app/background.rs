@@ -335,6 +335,9 @@ impl App {
     }
 
     pub(crate) fn poll_background(&mut self, ctx: &Context) {
+        while let Some(request) = self.requests_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.open_request(ctx, request);
+        }
         while let Ok(snapshot) = self.appearance_rx.try_recv() {
             self.system_mode = snapshot.mode;
             self.system_accent_name = snapshot.accent_name;
@@ -453,8 +456,12 @@ impl App {
                     match result {
                         Ok(()) => self.finish_sys(action),
                         Err(err) => {
-                            let inline =
-                                matches!(action, SysAction::RealName(_) | SysAction::Password | SysAction::KeyringBlank);
+                            let inline = matches!(
+                                action,
+                                SysAction::RealName(_)
+                                    | SysAction::Password
+                                    | SysAction::KeyringBlank
+                            );
                             if inline {
                                 if let Some(prompt) = &mut self.text_prompt {
                                     prompt.busy = false;
@@ -562,7 +569,7 @@ impl App {
                 Some(Err(mpsc::TryRecvError::Disconnected)) => {
                     self.hub.loading = false;
                     self.hub.rx = None;
-                    self.hub.error = Some("App Hub stopped unexpectedly.".to_owned());
+                    self.hub.error = Some("Reefora Hub stopped unexpectedly.".to_owned());
                 }
                 None => {}
             }

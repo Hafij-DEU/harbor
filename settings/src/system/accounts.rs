@@ -72,9 +72,9 @@ pub(crate) fn account_object_path() -> Result<String, String> {
 }
 
 /// The account picture: AccountsService's IconFile (what the login screen
-/// shows), else `~/.face`. `WIN11_SETTINGS_PHOTO` overrides it for tests.
+/// shows), else `~/.face`. `REEFORA_SETTINGS_PHOTO` overrides it for tests.
 pub fn user_photo() -> Option<PathBuf> {
-    if let Ok(path) = std::env::var("WIN11_SETTINGS_PHOTO") {
+    if let Ok(path) = std::env::var("REEFORA_SETTINGS_PHOTO") {
         return Some(PathBuf::from(path)).filter(|p| p.is_file());
     }
     if let Ok(object) = account_object_path() {

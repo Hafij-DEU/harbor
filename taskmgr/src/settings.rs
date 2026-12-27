@@ -61,7 +61,7 @@ impl View {
                 (
                     "glass",
                     "Glass",
-                    vec!["harbor", "off", "soft", "strong", "planner", "custom"],
+                    glass::CHOICES.iter().map(|c| c.1).collect(),
                 ),
             ] {
                 let w = Rc::downgrade(self);
@@ -86,30 +86,28 @@ impl View {
                     ),
                     _ => (
                         "weather-clear-night-symbolic",
-                        "Style, opacity, rim and glare in Reefora Settings",
+                        "The look of cards and lists. Reefora Settings can change it too",
                     ),
                 };
-                card(&c, img, title, hint).append(&options(&opts, t(&s.cfg[key]), move |value| {
+                let current = t(&s.cfg[key]);
+                let current = match glass::CHOICES.iter().find(|c| c.0 == current) {
+                    Some(c) if key == "glass" => c.1,
+                    _ => current,
+                };
+                card(&c, img, title, hint).append(&options(&opts, current, move |value| {
                     if let Some(v) = w.upgrade() {
                         let mut s = v.state.borrow_mut();
                         s.cfg[key] = json!(value);
                         s.next = Instant::now();
-                        if key == "glass" && value != "custom" {
-                            let path = config().join("harbor/glass-taskmgr");
-                            let mut lines = read(&path)
-                                .lines()
-                                .filter(|s| !s.starts_with("effect="))
-                                .map(String::from)
-                                .collect::<Vec<_>>();
-                            lines.retain(|s| !s.starts_with("style=PLANNER") && *s != "harbor");
-                            match value.as_str() {
-                                "harbor" => lines = vec!["harbor".into()],
-                                "planner" => {
-                                    lines.extend(["effect=STRONG".into(), "style=PLANNER".into()])
-                                }
-                                _ => lines.push(format!("effect={}", value.to_uppercase())),
-                            };
-                            if let Err(e) = write(&path, &(lines.join("\n") + "\n"), false) {
+                        if key == "glass" {
+                            let choice = glass::CHOICES
+                                .iter()
+                                .find(|c| c.1 == value)
+                                .map_or("global", |c| c.0);
+                            s.cfg[key] = json!(choice);
+                            let path = glass::path();
+                            let text = glass::with_choice(&read(&path), choice);
+                            if let Err(e) = write(&path, &text, false) {
                                 s.msg = e
                             }
                             style(&v.css, &s.cfg)
@@ -333,6 +331,25 @@ impl View {
             "Recent Reefora Tasks updates",
         )
         .append(&self.btn("go-next-symbolic", "", true, |v| v.news()));
+        let daily = gtk::Switch::builder()
+            .active(update_prompt::source().enabled())
+            .valign(gtk::Align::Center)
+            .build();
+        daily.connect_active_notify(|w| update_prompt::source().set_enabled(w.is_active()));
+        card(
+            &c,
+            "software-update-available-symbolic",
+            "Check for new versions",
+            "Once a day; a new version installs only when you press Update",
+        )
+        .append(&daily);
+        card(
+            &c,
+            "view-refresh-symbolic",
+            "Check now",
+            "Look for a newer Reefora Tasks",
+        )
+        .append(&self.btn("go-next-symbolic", "", true, |v| v.check_updates(true)));
         card(&c, "help-about-symbolic", "About Reefora Tasks", VERSION).append(&self.btn(
             "go-next-symbolic",
             "",

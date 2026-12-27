@@ -63,14 +63,14 @@ pub(crate) fn home_extras(cat: crate::app::Cat10) -> &'static [(&'static str, Ic
         Cat10::Update => &[
             ("Available updates", Icon::Update, View::Page(Page::Updates)),
             ("Update policy", Icon::Clock, View::Page(Page::Updates)),
-            ("App Hub apps", Icon::Hub, View::Page(Page::Updates)),
+            ("Reefora Hub apps", Icon::Hub, View::Page(Page::Updates)),
         ],
         Cat10::Personalisation => &[(
             "Light & dark mode",
             Icon::Moon,
             View::Page(Page::Personalisation),
         )],
-        Cat10::Apps => &[("App Hub", Icon::Hub, View::Page(Page::Apps))],
+        Cat10::Apps => &[("Reefora Hub", Icon::Hub, View::Page(Page::Apps))],
         Cat10::Extensions => &[(
             "Fusion Desk Companion",
             Icon::Hub,
@@ -202,8 +202,8 @@ pub fn home10(app: &mut App, ui: &mut Ui, rect: Rect, pal: &Palette) {
             // --- header band ----------------------------------------------
             let band_h = 168.0 * s;
             let (band, _) = ui.allocate_exact_size(Vec2::new(width, band_h), Sense::hover());
-            let (top_c, bottom_c) = widgets::home10_header(pal);
-            widgets::vgradient(ui.painter(), band, top_c, bottom_c);
+            ui.painter()
+                .rect_filled(band, 0, widgets::home10_header(pal));
 
             let account = app.info.full_name.clone();
             let role = if app.info.is_admin {
@@ -335,7 +335,7 @@ pub fn home10(app: &mut App, ui: &mut Ui, rect: Rect, pal: &Palette) {
                     View::Page(Page::Updates),
                 ),
                 (
-                    "App Hub",
+                    "Reefora Hub",
                     "Get and manage apps".to_owned(),
                     Icon::Hub,
                     View::Page(Page::Apps),

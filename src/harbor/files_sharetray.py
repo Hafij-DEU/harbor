@@ -1,7 +1,7 @@
-"""Harbor Files: the Share over Wi-Fi runner.
+"""Reefora Files: the Share over Wi-Fi runner.
 
-Harbor Files starts this as its own process (python3 -m harbor.files_sharetray)
-so sharing keeps going after Harbor Files quits. It reads one JSON line of
+Reefora Files starts this as its own process (python3 -m harbor.files_sharetray)
+so sharing keeps going after Reefora Files quits. It reads one JSON line of
 settings on stdin, starts the server, answers one JSON line on stdout, then
 shows a "Send by Wi-Fi" tray icon until the share stops (Stop, the auto-stop
 timer, or the tray menu). The process exits when the share stops.
@@ -126,7 +126,7 @@ class Runner:
             items.append(("Open on phone over USB cable", self.usb_connect))
         if not only:
             items.append(("Copy address", self.copy_address))
-        return items + [("Open Harbor Files", self.open_files), ("Stop sharing", self.stop)]
+        return items + [("Open Reefora Files", self.open_files), ("Stop sharing", self.stop)]
 
     def _menu(self):
         menu = Gtk.Menu()
@@ -153,10 +153,10 @@ class Runner:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=18)
         if self.usb.mode == "only":
             box.add(Gtk.Label(label="Sharing over USB cable only, not on Wi-Fi.\n"
-                                    "Plug the phone in and allow Harbor Files on it.\n"
+                                    "Plug the phone in and allow Reefora Files on it.\n"
                                     "No PIN needed: the cable sends it.", justify=Gtk.Justification.CENTER))
         else:
-            box.add(Gtk.Label(label="Scan with your phone's camera or Harbor Files"))
+            box.add(Gtk.Label(label="Scan with your phone's camera or Reefora Files"))
             box.add(Gtk.Image.new_from_pixbuf(qr_pixbuf(s.qr_text)))
             url = Gtk.Label(selectable=True)
             url.set_markup("<big>%s</big>" % GLib.markup_escape_text(s.url))
@@ -168,7 +168,7 @@ class Runner:
         left.get_style_context().add_class("dim-label")
         box.add(left)
         usb = Gtk.Button(label="Open on phone over USB cable")
-        usb.set_tooltip_text("Plug the phone in with a cable, click this, then allow Harbor Files on the phone. "
+        usb.set_tooltip_text("Plug the phone in with a cable, click this, then allow Reefora Files on the phone. "
                              "No tethering needed. While it's open, the phone's own files aren't shown over USB.")
         usb.connect("clicked", lambda *_: self.usb_connect())
         if self.usb.mode != "off":
@@ -222,7 +222,7 @@ def _usb_store():
 class UsbPhones:
     """Phones on a USB cable that open this share (see files_usb).
 
-    mode (Harbor Files › Options › Share over USB cable):
+    mode (Reefora Files › Options › Share over USB cable):
       "off"   nothing happens on USB
       "ask"   a phone switches to accessory mode when the user clicks "Open on
               phone over USB cable", and by itself later if it was opened that
@@ -272,7 +272,7 @@ class UsbPhones:
     def connect_all(self):
         """Switch every plugged-in phone; a short problem text, or None."""
         if self.mode == "off":
-            return "Sharing over USB is off in Harbor Files › Options."
+            return "Sharing over USB is off in Reefora Files › Options."
         devs = fusb.usb_devices()
         for d in devs:
             if d["accessory"] and d["sysname"] not in self.links:
@@ -301,7 +301,7 @@ class UsbPhones:
                                 text="Open this PC's shared folders on %s?" % d["name"],
                                 title="Send by USB cable")
         dlg.format_secondary_text("A phone was plugged in. It will get access to what you share, "
-                                  "after you also allow Harbor Files on the phone.")
+                                  "after you also allow Reefora Files on the phone.")
         dlg.add_buttons("Not now", Gtk.ResponseType.CANCEL, "Connect", Gtk.ResponseType.OK)
         dlg.set_keep_above(True)
 
@@ -370,7 +370,7 @@ class UsbPhones:
 
 
 def saved_config(settings=None):
-    """Share config from Harbor Files' saved settings (what was shared last time)."""
+    """Share config from Reefora Files' saved settings (what was shared last time)."""
     if settings is None:
         from .files_core import Settings
         settings = Settings()
@@ -394,7 +394,7 @@ def notice(text, secondary):
 
 
 def main(argv=None):
-    """Read the config on stdin (from Harbor Files), or with --again use the
+    """Read the config on stdin (from Reefora Files), or with --again use the
     saved share list and show the QR code at once."""
     again = "--again" in (sys.argv[1:] if argv is None else argv)
     if again:
@@ -412,13 +412,13 @@ def main(argv=None):
             return
         sys.stdout.write(json.dumps(obj) + "\n")
         sys.stdout.flush()
-        null = os.open(os.devnull, os.O_WRONLY)   # Harbor Files stops reading here
+        null = os.open(os.devnull, os.O_WRONLY)   # Reefora Files stops reading here
         os.dup2(null, 1)
         os.close(null)
 
     folders = shareable(cfg.get("folders", []))
     if not folders:
-        answer({"error": "Nothing to share yet. In Harbor Files, right-click a file or "
+        answer({"error": "Nothing to share yet. In Reefora Files, right-click a file or "
                          "folder and choose Share over Wi-Fi." if again
                 else "No folders to share"})
         return 1

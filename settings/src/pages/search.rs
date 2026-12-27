@@ -301,7 +301,7 @@ pub fn search_entries() -> Vec<SearchEntry> {
         (
             Page::Apps,
             None,
-            "App Hub & installed apps",
+            "Reefora Hub & installed apps",
             "Browse, install, update, uninstall Debian and Snap apps",
             Icon::Apps,
         ),

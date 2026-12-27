@@ -1,4 +1,4 @@
-"""Persistence and parsing helpers for Harbor Task Manager (no GTK).
+"""Persistence and parsing helpers for Reefora Tasks (no GTK).
 
 Settings, app history, autostart entries and systemctl output. Every
 function takes explicit paths so the tests can use temporary directories.

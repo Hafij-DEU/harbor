@@ -1,3 +1,8 @@
+## Reefora Tasks 0.4.12
+
+- A pop-up tells you when a new version is out and installs it when you press Update. You can skip a version, or turn the daily check off in Settings.
+- Settings offers every glass look: strong or soft, the Lumina colours, solid, or the same as Reefora Settings. The look changes at once.
+
 ## Reefora Tasks 0.4.11
 
 - Processes, Users and Details show Swap next to Memory, so you can see how much of each app was moved out of RAM. Hide it from **View** on the Processes page.

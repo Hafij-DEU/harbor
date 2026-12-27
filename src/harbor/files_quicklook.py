@@ -1,4 +1,4 @@
-"""Harbor Files: Quick Look. Space shows a big preview of the selected file;
+"""Reefora Files: Quick Look. Space shows a big preview of the selected file;
 Left/Right (or Up/Down) step through the folder and move the selection with
 it; Space or Escape closes."""
 

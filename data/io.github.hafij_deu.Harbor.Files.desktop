@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Harbor Files
+Name=Reefora Files
 GenericName=File Manager
 Comment=Browse and manage your files in a Windows 11 style file explorer
 Exec=harbor-files %U

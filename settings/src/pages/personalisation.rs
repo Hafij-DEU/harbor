@@ -408,7 +408,7 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                     pick_scope = Some(GlassScope::Global);
                 }
                 if segment(ui, pal, "Per app", per_app) && !per_app {
-                    pick_scope = Some(GlassScope::ALL[2]);
+                    pick_scope = Some(GlassScope::APPS[0]);
                 }
             },
         );
@@ -417,9 +417,9 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                 ui,
                 pal,
                 "App",
-                "Each app follows the glass above it or gets its own",
+                "The same choice as in the app's own settings",
                 |ui| {
-                    for s in &GlassScope::ALL[2..] {
+                    for s in &GlassScope::APPS {
                         if segment(ui, pal, s.label(), *s == scope) {
                             pick_scope = Some(*s);
                         }
@@ -461,6 +461,10 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                 |ui| {
                     let dark_now = ui.visuals().dark_mode;
                     for (name, full) in GLASS_PRESETS {
+                        // only looks the app can paint
+                        if !scope.styles() && !full.contains("style=PLANNER") {
+                            continue;
+                        }
                         // ",scheme=dark|light" also switches the desktop colour scheme
                         let (text, scheme) = match full.split_once(",scheme=") {
                             Some((t, m)) => (t, Some(m == "dark")),
@@ -545,7 +549,7 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                 }
             });
         }
-        if values.on() && values.style == crate::theme::GlassStyle::Planner {
+        if values.on() && scope.lumina() && values.style == GlassStyle::Planner {
             // Lumina's own options, global or per app like every glass value
             spacer(ui, 10.0);
             widgets::card(ui, pal, |ui| {
@@ -624,7 +628,7 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                 }
             });
         }
-        if values.on() {
+        if values.on() && (scope.styles() || scope.opacity()) {
             let id = egui::Id::new("hb-glass-advanced");
             let mut open = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
             spacer(ui, 10.0);
@@ -635,7 +639,11 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                     pal.accent,
                     Icon::Sparkle,
                     "Advanced settings",
-                    "Material, style, opacity, rim, glare, shadow and pointer light",
+                    if scope.full() {
+                        "Material, style, opacity, rim, glare, shadow and pointer light"
+                    } else {
+                        "What this app can change"
+                    },
                     Right::AccentText(if open { "Hide" } else { "Show" }),
                 )
                 .clicked
@@ -645,6 +653,7 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                 if !open {
                     return;
                 }
+                if scope.full() {
                 widgets::divider(ui, pal);
                 glass_row(
                     ui,
@@ -663,6 +672,8 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                     widgets::divider(ui, pal);
                     strength_row(ui, pal, "Shine strength", &mut values.shine_strength);
                 }
+                }
+                if scope.styles() {
                 widgets::divider(ui, pal);
                 glass_row(
                     ui,
@@ -677,8 +688,12 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                         }
                     },
                 );
+                }
+                if scope.full() {
                 widgets::divider(ui, pal);
                 strength_row(ui, pal, "Style strength", &mut values.style_strength);
+                }
+                if scope.opacity() {
                 widgets::divider(ui, pal);
                 let mut t = (values.opacity as f32 - 10.0) / 90.0;
                 if slider_row(
@@ -693,6 +708,7 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                     &mut t,
                 ) {
                     values.opacity = ((10.0 + t * 90.0) / 5.0).round() as u8 * 5;
+                }
                 }
                 for (title, sub, flag, scale_title, scale) in [
                     (
@@ -711,7 +727,7 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                     ),
                     (
                         "Soft shadow",
-                        "Diffused shadow for depth",
+                        "For the desktop and other apps; Settings has no shadows",
                         &mut values.shadow,
                         "Shadow strength",
                         &mut values.shadow_strength,
@@ -724,6 +740,13 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                         &mut values.light_strength,
                     ),
                 ] {
+                    if !(scope.full() || title == "Rim highlight" && scope.rim()) {
+                        continue;
+                    }
+                    // Settings itself is drawn flat: nothing to set here.
+                    if title == "Soft shadow" && scope == GlassScope::Settings {
+                        continue;
+                    }
                     widgets::divider(ui, pal);
                     widgets::row(
                         ui,
@@ -734,7 +757,7 @@ pub(crate) fn glass_section(app: &mut App, ui: &mut Ui, pal: &Palette) {
                         sub,
                         Right::Switch(flag),
                     );
-                    if *flag {
+                    if *flag && scope.full() {
                         widgets::divider(ui, pal);
                         strength_row(ui, pal, scale_title, scale);
                     }

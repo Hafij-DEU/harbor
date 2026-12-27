@@ -1,7 +1,7 @@
-"""Harbor Files: the "Share over Wi-Fi" dialog.
+"""Reefora Files: the "Share over Wi-Fi" dialog.
 
 The server runs in its own process (files_sharetray) with a "Send by Wi-Fi"
-tray icon, so sharing keeps going after Harbor Files quits. It stops with the
+tray icon, so sharing keeps going after Reefora Files quits. It stops with the
 Stop button, the tray menu or the auto-stop timer. It never starts by itself.
 This dialog talks to it over the session bus.
 """
@@ -226,7 +226,7 @@ class ShareDialog(Adw.Dialog):
         s = self.server
         row = Adw.ActionRow(
             title="Phone on a USB cable",
-            subtitle="Plug the phone in, click Connect, then allow Harbor Files on the phone. "
+            subtitle="Plug the phone in, click Connect, then allow Reefora Files on the phone. "
                      "No tethering or Wi-Fi needed. While connected, the phone's own files "
                      "aren't shown over USB" + (
                          "\nConnected: %d phone%s" % (s.usb_links, "" if s.usb_links == 1 else "s")
@@ -236,7 +236,7 @@ class ShareDialog(Adw.Dialog):
 
         def go(_b):
             err = s.usb_connect()
-            self.win.notify_toast(err or "Allow Harbor Files on the phone to open this PC", timeout=6)
+            self.win.notify_toast(err or "Allow Reefora Files on the phone to open this PC", timeout=6)
         btn.connect("clicked", go)
         row.add_suffix(btn)
         g.add(row)
@@ -256,7 +256,7 @@ class ShareDialog(Adw.Dialog):
         g = Adw.PreferencesGroup(title="Open on your phone or another computer")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.append(Gtk.Label(label="Scan with your phone: the camera app opens it in the "
-                                   "browser, Harbor Files for Android connects with no typing",
+                                   "browser, Reefora Files for Android connects with no typing",
                              wrap=True, justify=Gtk.Justification.CENTER,
                              css_classes=["dim-label"]))
         box.append(qr_picture(s.qr_text))
@@ -302,7 +302,7 @@ class ShareDialog(Adw.Dialog):
     def _phone_group(self):
         g = Adw.PreferencesGroup()
         row = Adw.ActionRow(title="Open your phone's files",
-                            subtitle="Scan the QR code Harbor Files for Android shows "
+                            subtitle="Scan the QR code Reefora Files for Android shows "
                                      "under Connect")
         row.add_prefix(Gtk.Image(icon_name="phone-symbolic"))
         btn = Gtk.Button(label="Scan phone QR…", valign=Gtk.Align.CENTER)

@@ -1,14 +1,19 @@
 //! Standalone installed-applications inventory (apt / snap / flatpak / local),
-//! independent of App Hub. Data comes from the package manager's own cache,
-//! `dpkg-query`, `snap list`, `flatpak list` and the `.desktop` database.
-//! Uninstalls run through pkexec directly — no App Hub helper required.
+//! independent of App Hub. Data comes from `dpkg-query`, `apt-cache policy`,
+//! `snap list`, `flatpak list` and the `.desktop` files. Uninstalls run
+//! through this app's own root helper (`native`) — no App Hub required.
 
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::Receiver;
 
-use crate::jobs::{self, JobEvent};
+use serde_json::Value;
 
-#[derive(Clone, Default)]
+use crate::jobs::{self, JobEvent};
+use crate::native::{self, files, say};
+
+#[derive(Clone, Default, serde::Serialize)]
 pub struct SysApp {
     /// apt | snap | flatpak | local
     pub channel: String,
@@ -86,340 +91,564 @@ impl SysApp {
     }
 }
 
-// The scan script intentionally does everything in one python process:
-// it is read-only (besides open file reads) and takes a few seconds.
-const SCAN_SCRIPT: &str = r#"
-import glob, json, os, re, subprocess, sys
+/// Packages the system cannot do without.
+const CORE_PACKAGES: &[&str] = &[
+    "app-hub",
+    "apt",
+    "dpkg",
+    "sudo",
+    "systemd",
+    "polkitd",
+    "pkexec",
+    "gdm3",
+    "gnome-shell",
+    "gnome-session-bin",
+    "ubuntu-session",
+    "network-manager",
+    "snapd",
+    "flatpak",
+    "xwayland",
+];
 
-home = os.path.expanduser('~')
-data_home = os.environ.get('XDG_DATA_HOME') or os.path.join(home, '.local/share')
+fn core_package(name: &str) -> bool {
+    let name = name.split(':').next().unwrap_or(name);
+    CORE_PACKAGES.contains(&name) || name.starts_with("ubuntu-")
+}
 
-def parse_desktop(path, nodisplay_ok=False):
-    try:
-        with open(path, encoding='utf-8', errors='ignore') as fh:
-            text = fh.read()
-    except OSError:
-        return None
-    entry, in_entry = {}, False
-    for raw in text.splitlines():
-        line = raw.strip()
-        if line.startswith('['):
-            in_entry = line == '[Desktop Entry]'
-            continue
-        if not in_entry or '=' not in line or line.startswith('#'):
-            continue
-        k, v = line.split('=', 1)
-        k = k.strip()
-        if k not in entry:
-            entry[k] = v.strip()
-    if entry.get('Type') != 'Application':
-        return None
-    if entry.get('Hidden', '').lower() == 'true':
-        return None
-    if entry.get('NoDisplay', '').lower() == 'true' and not nodisplay_ok:
-        return None
-    if entry.get('Name', '').strip() == '':
-        return None
-    return entry
+type Entry = HashMap<String, String>;
 
-def exec_target(entry):
-    import shlex, shutil
-    raw = entry.get('Exec', '')
-    try:
-        parts = shlex.split(raw)
-    except ValueError:
-        parts = raw.split()
-    if not parts:
-        return ''
-    i = 0
-    while i < len(parts):
-        tok = parts[i]
-        if tok.startswith('env') and len(parts) > i + 1:
-            i += 1
-            continue
-        if '=' in tok and not os.path.isabs(tok):
-            i += 1
-            continue
-        break
-    if i >= len(parts):
-        return ''
-    t = parts[i]
-    if os.path.isabs(t) and os.path.isfile(t):
-        return t
-    p = shutil.which(t)
-    return p or ''
+/// An application's launcher; `None` for anything that is not one.
+fn launcher(path: &Path, hidden_ok: bool) -> Option<Entry> {
+    let entry = files::desktop_entry(path);
+    let is_true = |key: &str| {
+        entry
+            .get(key)
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+    };
+    let shown = entry.get("Type").is_some_and(|t| t == "Application")
+        && !is_true("Hidden")
+        && (hidden_ok || !is_true("NoDisplay"))
+        && entry.get("Name").is_some_and(|n| !n.is_empty());
+    shown.then_some(entry)
+}
 
-apps = []
-def add(**kw):
-    apps.append(kw)
+fn launchers(dir: &Path) -> Vec<PathBuf> {
+    let mut found = files::list(dir);
+    found.retain(|p| p.extension().is_some_and(|e| e == "desktop"));
+    found
+}
 
-# ---------------- apt ----------------
-try:
-    import apt
-    cache = apt.Cache()
-except Exception:
-    cache = None
+fn value(entry: &Entry, key: &str, other: &str) -> String {
+    entry.get(key).map_or(other, String::as_str).to_owned()
+}
 
-files = glob.glob('/usr/share/applications/*.desktop')
-mapping = {}
-if files:
-    try:
-        out = subprocess.run(['dpkg-query', '-S', *files],
-                             capture_output=True, text=True, timeout=60).stdout
-        for line in out.splitlines():
-            if ' from: ' in line or ':' not in line:
-                continue
-            pkgs, path = line.split(':', 1)
-            pkg = pkgs.split(',')[0].strip()
-            mapping[path.strip()] = pkg
-    except Exception:
-        mapping = {}
+fn icon(entry: &Entry) -> Option<String> {
+    entry.get("Icon").filter(|i| !i.is_empty()).cloned()
+}
 
-APT_PROTECTED = {'app-hub', 'apt', 'dpkg', 'sudo', 'systemd', 'polkitd', 'pkexec', 'gdm3',
-                 'gnome-shell', 'gnome-session-bin', 'ubuntu-session', 'network-manager',
-                 'snapd', 'flatpak', 'xwayland'}
+fn file_size(path: impl AsRef<Path>) -> i64 {
+    path.as_ref().metadata().map_or(0, |m| m.len() as i64)
+}
 
-for path in files:
-    pkg = mapping.get(path)
-    if not pkg:
-        continue
-    entry = parse_desktop(path)
-    if not entry:
-        continue
-    inst = None
-    package = cache[pkg] if (cache and pkg in cache) else None
-    if package is not None:
-        inst = package.installed
-    source = 'Local .deb'
-    try:
-        for o in (list(inst.origins) if inst else []):
-            if o.archive == 'now':
-                continue
-            label = o.label or 'Ubuntu'
-            comp = '/' + o.component if o.component else ''
-            source = f'{label} {o.archive}{comp}'
-            break
-    except Exception:
-        pass
-    protected = None
-    if pkg in APT_PROTECTED or pkg.startswith('ubuntu-'):
-        protected = 'This is a core system package'
-    elif package is not None and package.essential:
-        protected = 'Required by the system'
-    elif inst is not None and inst.priority == 'required':
-        protected = 'Required by the system'
-    add(channel='apt', id=pkg, name=entry.get('Name', pkg),
-        version=inst.version if inst else '', source=source,
-        size=int(inst.installed_size) if inst else 0, icon=entry.get('Icon', ''),
-        protected=protected or '', installation='', branch='', desktop=path,
-        exec_target='')
+/// Split a command line the way a shell does (quotes and backslashes).
+fn split_command(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quote = None;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some('\''), c) => word.get_or_insert_default().push(c),
+            (_, '\\') => word.get_or_insert_default().extend(chars.next()),
+            (Some(_), c) => word.get_or_insert_default().push(c),
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                word.get_or_insert_default();
+            }
+            (None, c) if c.is_whitespace() => words.extend(word.take()),
+            (None, c) => word.get_or_insert_default().push(c),
+        }
+    }
+    words.extend(word);
+    words
+}
 
-# ---------------- snap ----------------
-try:
-    r = subprocess.run(['snap', 'list'], capture_output=True, text=True, timeout=30)
-    if r.returncode == 0:
-        snap_desktops = {}
-        for d in glob.glob('/var/lib/snapd/desktop/applications/*.desktop'):
-            stem = os.path.basename(d)[:-8]
-            snap_name = stem.split('_', 1)[0]
-            snap_desktops.setdefault(snap_name, []).append(d)
-        for line in r.stdout.splitlines()[1:]:
-            cols = line.split()
-            if len(cols) < 5:
-                continue
-            name, version, rev = cols[0], cols[1], cols[2]
-            tracking = cols[3]
-            publisher = ' '.join(cols[4:-1])
-            desk_path, entry = '', {}
-            for d in snap_desktops.get(name, []):
-                e = parse_desktop(d, nodisplay_ok=True)
-                if e:
-                    desk_path, entry = d, e
-                    if os.path.basename(d)[:-8] == name + '_' + name:
-                        break
-            size = 0
-            try:
-                size = os.path.getsize(f'/var/lib/snapd/snaps/{name}_{rev}.snap')
-            except OSError:
-                pass
-            add(channel='snap', id=name, name=entry.get('Name', name),
-                version=version, source=f'{tracking} · {publisher}',
-                size=size, icon=entry.get('Icon', ''),
-                protected='', installation='', branch='', desktop=desk_path,
-                exec_target='')
-except Exception:
-    pass
+/// The program file a launcher runs ("" when it is not found).
+fn exec_target(entry: &Entry) -> String {
+    split_command(&value(entry, "Exec", ""))
+        .into_iter()
+        .find(|word| {
+            let env = Path::new(word).file_name().is_some_and(|n| n == "env");
+            !env && (word.starts_with('/') || !word.contains('='))
+        })
+        .and_then(|word| native::exec::which(&word))
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
 
-# ---------------- flatpak ----------------
-try:
-    r = subprocess.run(['flatpak', 'list', '--app',
-                        '--columns=application,branch,version,origin,installation'],
-                       capture_output=True, text=True, timeout=30)
-    if r.returncode == 0:
-        for line in r.stdout.splitlines():
-            if not line.strip():
-                continue
-            cols = line.split('\t')
-            if len(cols) < 4:
-                cols = re.split(r'\s{2,}', line.strip())
-            if len(cols) < 4:
-                continue
-            fid, branch, version, origin = cols[0], cols[1], cols[2], cols[3]
-            installation = cols[4] if len(cols) > 4 else 'system'
-            if installation == 'system':
-                deskp = f'/var/lib/flatpak/exports/share/applications/{fid}.desktop'
-                icon_base = '/var/lib/flatpak/exports/share/icons'
-            else:
-                deskp = os.path.join(home, '.local/share/flatpak/exports/share/applications/' + fid + '.desktop')
-                icon_base = os.path.join(home, '.local/share/flatpak/exports/share/icons')
-            entry = parse_desktop(deskp, nodisplay_ok=True) if os.path.isfile(deskp) else {}
-            icon = entry.get('Icon', '')
-            if icon and not os.path.isabs(icon):
-                found = ''
-                for ext in ('.png', '.svg'):
-                    hits = glob.glob(os.path.join(icon_base, '**', icon + ext), recursive=True)
-                    if hits:
-                        found = hits[0]
-                        break
-                icon = found
-            size = 0
-            try:
-                ri = subprocess.run(['flatpak', 'info', '--show-size', fid],
-                                    capture_output=True, text=True, timeout=30)
-                size = int((ri.stdout or '0').split()[0] or '0')
-            except Exception:
-                pass
-            add(channel='flatpak', id=fid, name=entry.get('Name', fid),
-                version=version, source=f'{origin} · {installation}',
-                size=size, icon=icon, protected='',
-                installation=installation, branch=branch,
-                desktop=deskp if os.path.isfile(deskp) else '', exec_target='')
-except Exception:
-    pass
+/// Which package owns each file.
+fn owners(paths: &[PathBuf]) -> HashMap<String, String> {
+    let mut argv = vec!["dpkg-query".to_owned(), "-S".to_owned()];
+    argv.extend(paths.iter().map(|p| p.to_string_lossy().into_owned()));
+    let text = native::exec::collect(native::exec::command(&argv), 60, "").out;
+    parse_owners(&text)
+}
 
-# ---------------- local apps ----------------
-seen = {a['desktop'] for a in apps if a['desktop']}
-for d in [os.path.join(data_home, 'applications')]:
-    for path in glob.glob(os.path.join(d, '*.desktop')):
-        if path in seen:
-            continue
-        entry = parse_desktop(path, nodisplay_ok=True)
-        if not entry:
-            continue
-        target = exec_target(entry)
-        size = 0
-        try:
-            size = os.path.getsize(target) if target else 0
-        except OSError:
-            pass
-        add(channel='local', id=os.path.basename(path)[:-8],
-            name=entry.get('Name', os.path.basename(path)[:-8]),
-            version='', source='Local file', size=size,
-            icon=entry.get('Icon', ''), protected='', installation='',
-            branch='', desktop=path, exec_target=target)
+/// "package, other:amd64: /path"; diversion lines are left out.
+fn parse_owners(text: &str) -> HashMap<String, String> {
+    text.lines()
+        .filter(|l| !l.contains(" from: ") && !l.contains(" to: "))
+        .filter_map(|l| {
+            let (packages, path) = l.split_once(": ")?;
+            let package = packages.split(',').next()?.trim();
+            Some((path.trim().to_owned(), package.to_owned()))
+        })
+        .collect()
+}
 
-apps.sort(key=lambda a: a['name'].lower())
-print(json.dumps(apps))
-"#;
+#[derive(Default)]
+struct Package {
+    version: String,
+    size: i64,
+    required: bool,
+}
+
+fn dpkg_packages(names: &[String]) -> HashMap<String, Package> {
+    let format = "-f=${binary:Package}\t${Version}\t${Installed-Size}\t${Essential}\t${Priority}\n";
+    let mut argv = vec!["dpkg-query", "-W", format];
+    argv.extend(names.iter().map(String::as_str));
+    native::run(&argv, 60)
+        .out
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            let [name, version, size, essential, priority] = f.as_slice() else {
+                return None;
+            };
+            let package = Package {
+                version: (*version).to_owned(),
+                size: size.parse::<i64>().unwrap_or(0) * 1024,
+                required: *essential == "yes" || *priority == "required",
+            };
+            Some(((*name).to_owned(), package))
+        })
+        .collect()
+}
+
+/// Installed sizes in bytes.
+pub fn package_sizes(names: &[String]) -> HashMap<String, i64> {
+    if names.is_empty() {
+        return HashMap::new();
+    }
+    dpkg_packages(names)
+        .into_iter()
+        .map(|(name, p)| (name, p.size))
+        .collect()
+}
+
+/// Where each installed package came from, e.g. "Ubuntu resolute/main".
+fn sources(names: &[String]) -> HashMap<String, String> {
+    let policy = |names: &[String]| {
+        let mut cmd = native::exec::command(&["apt-cache", "policy"]);
+        cmd.args(names).env("LC_ALL", "C");
+        native::exec::collect(cmd, 60, "").out
+    };
+    let archives = parse_archives(&policy(&[]));
+    parse_sources(&policy(names), &archives)
+}
+
+/// `apt-cache policy`: package list (without its priority) to its label.
+fn parse_archives(text: &str) -> HashMap<String, String> {
+    let mut archives = HashMap::new();
+    let mut list = String::new();
+    for line in text.lines().map(str::trim) {
+        if let Some(release) = line.strip_prefix("release ") {
+            let field = |key: &str| {
+                release
+                    .split(',')
+                    .find_map(|f| f.strip_prefix(key)?.strip_prefix('='))
+                    .unwrap_or("")
+            };
+            let label = match field("l") {
+                "" => "Ubuntu",
+                label => label,
+            };
+            let component = match field("c") {
+                "" => String::new(),
+                c => format!("/{c}"),
+            };
+            if field("a") != "now" {
+                archives.insert(
+                    std::mem::take(&mut list),
+                    format!("{label} {}{component}", field("a")),
+                );
+            }
+        } else if let Some(rest) = after_priority(line) {
+            list = rest.to_owned();
+        }
+    }
+    archives
+}
+
+/// "500 http://... Packages" without the number.
+fn after_priority(line: &str) -> Option<&str> {
+    let (number, rest) = line.split_once(' ')?;
+    number.parse::<i32>().ok()?;
+    Some(rest.trim())
+}
+
+/// `apt-cache policy NAMES`: the first archive of each installed version.
+fn parse_sources(text: &str, archives: &HashMap<String, String>) -> HashMap<String, String> {
+    let mut found = HashMap::new();
+    let mut package = "";
+    let mut installed = false;
+    for line in text.lines() {
+        if !line.starts_with(' ') {
+            package = line.trim_end_matches(':');
+            installed = false;
+        } else if line.starts_with(" *** ") {
+            installed = true;
+        } else if line.starts_with("     ") && !line.starts_with("      ") {
+            installed = false; // the next version in the table
+        } else if installed {
+            if let Some(label) = after_priority(line.trim()).and_then(|l| archives.get(l)) {
+                found
+                    .entry(package.to_owned())
+                    .or_insert_with(|| label.clone());
+            }
+        }
+    }
+    found
+}
+
+fn apt_apps() -> Vec<SysApp> {
+    let paths = launchers(Path::new("/usr/share/applications"));
+    let owners = owners(&paths);
+    let apps: Vec<(String, String, Entry)> = paths
+        .iter()
+        .filter_map(|p| {
+            let path = p.to_string_lossy().into_owned();
+            let package = owners.get(&path)?.clone();
+            Some((path, package, launcher(p, false)?))
+        })
+        .collect();
+    if apps.is_empty() {
+        return Vec::new();
+    }
+    let mut names: Vec<String> = apps.iter().map(|a| a.1.clone()).collect();
+    names.sort();
+    names.dedup();
+    let (packages, sources) = std::thread::scope(|s| {
+        let packages = s.spawn(|| dpkg_packages(&names));
+        let sources = sources(&names);
+        (packages.join().unwrap_or_default(), sources)
+    });
+    apps.into_iter()
+        .map(|(desktop, id, entry)| {
+            let package = packages.get(&id);
+            let protected = if core_package(&id) {
+                Some("This is a core system package")
+            } else if package.is_some_and(|p| p.required) {
+                Some("Required by the system")
+            } else {
+                None
+            };
+            SysApp {
+                channel: "apt".to_owned(),
+                name: value(&entry, "Name", &id),
+                version: package.map_or(String::new(), |p| p.version.clone()),
+                source: sources
+                    .get(&id)
+                    .map_or("Local .deb", String::as_str)
+                    .to_owned(),
+                size_bytes: package.map_or(0, |p| p.size),
+                icon: icon(&entry),
+                protected: protected.map(str::to_owned),
+                desktop,
+                id,
+                ..Default::default()
+            }
+        })
+        .collect()
+}
+
+fn snap_apps() -> Vec<SysApp> {
+    let list = native::run(&["snap", "list"], 30);
+    if !list.ok() {
+        return Vec::new();
+    }
+    let desktops = launchers(Path::new("/var/lib/snapd/desktop/applications"));
+    list.out
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            let [name, version, rev, tracking, publisher @ .., _notes] = cols.as_slice() else {
+                return None;
+            };
+            // The launcher named after the snap, or else its last one.
+            let mut desktop: Option<(&PathBuf, Entry)> = None;
+            for path in &desktops {
+                let file = files::name(path);
+                let stem = file.trim_end_matches(".desktop");
+                if stem.split('_').next() != Some(name) {
+                    continue;
+                }
+                if let Some(entry) = launcher(path, true) {
+                    desktop = Some((path, entry));
+                    if stem == format!("{name}_{name}") {
+                        break;
+                    }
+                }
+            }
+            let (desktop, entry) = desktop.map_or_else(Default::default, |(p, e)| {
+                (p.to_string_lossy().into_owned(), e)
+            });
+            Some(SysApp {
+                channel: "snap".to_owned(),
+                id: (*name).to_owned(),
+                name: value(&entry, "Name", name),
+                version: (*version).to_owned(),
+                source: format!("{tracking} · {}", publisher.join(" ")),
+                size_bytes: file_size(format!("/var/lib/snapd/snaps/{name}_{rev}.snap")),
+                icon: icon(&entry),
+                desktop,
+                ..Default::default()
+            })
+        })
+        .collect()
+}
+
+/// An icon file in a folder tree: a PNG (the largest), or else an SVG.
+fn find_icon(base: &Path, name: &str) -> Option<String> {
+    let mut found: Vec<(bool, i64, PathBuf)> = Vec::new();
+    let mut todo = vec![base.to_owned()];
+    while let Some(dir) = todo.pop() {
+        for path in files::list(&dir) {
+            let file = files::name(&path);
+            // The files are links into the app; folders are real ones.
+            if path.is_dir() && !path.is_symlink() {
+                todo.push(path);
+            } else if file == format!("{name}.png") || file == format!("{name}.svg") {
+                found.push((file.ends_with(".png"), file_size(&path), path));
+            }
+        }
+    }
+    let best = found.into_iter().max()?;
+    Some(best.2.to_string_lossy().into_owned())
+}
+
+fn flatpak_apps() -> Vec<SysApp> {
+    let columns = "--columns=application,branch,version,origin,installation";
+    let list = native::run(&["flatpak", "list", "--app", columns], 30);
+    if !list.ok() {
+        return Vec::new();
+    }
+    let rows: Vec<Vec<&str>> = list
+        .out
+        .lines()
+        .map(|l| l.split('\t').map(str::trim).collect())
+        .filter(|cols: &Vec<&str>| cols.len() >= 4)
+        .collect();
+    native::parallel(&rows, 4, |cols| {
+        let (id, branch, version, origin) = (cols[0], cols[1], cols[2], cols[3]);
+        let installation = cols.get(4).copied().unwrap_or("system");
+        let share = if installation == "system" {
+            PathBuf::from("/var/lib/flatpak/exports/share")
+        } else {
+            files::home().join(".local/share/flatpak/exports/share")
+        };
+        let path = share.join("applications").join(format!("{id}.desktop"));
+        let entry = launcher(&path, true).unwrap_or_default();
+        let size = native::run(&["flatpak", "info", "--show-size", id], 30).out;
+        SysApp {
+            channel: "flatpak".to_owned(),
+            id: id.to_owned(),
+            name: value(&entry, "Name", id),
+            version: version.to_owned(),
+            source: format!("{origin} · {installation}"),
+            size_bytes: size
+                .split_whitespace()
+                .next()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0),
+            icon: icon(&entry).and_then(|i| {
+                if i.starts_with('/') {
+                    Some(i)
+                } else {
+                    find_icon(&share.join("icons"), &i)
+                }
+            }),
+            installation: installation.to_owned(),
+            branch: branch.to_owned(),
+            desktop: if path.is_file() {
+                path.to_string_lossy().into_owned()
+            } else {
+                String::new()
+            },
+            ..Default::default()
+        }
+    })
+}
+
+fn local_apps() -> Vec<SysApp> {
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| files::home().join(".local/share"), PathBuf::from);
+    launchers(&data.join("applications"))
+        .iter()
+        .filter_map(|path| {
+            let entry = launcher(path, true)?;
+            let target = exec_target(&entry);
+            let id = files::name(path).trim_end_matches(".desktop").to_owned();
+            Some(SysApp {
+                channel: "local".to_owned(),
+                name: value(&entry, "Name", &id),
+                id,
+                source: "Local file".to_owned(),
+                size_bytes: if target.is_empty() {
+                    0
+                } else {
+                    file_size(&target)
+                },
+                icon: icon(&entry),
+                desktop: path.to_string_lossy().into_owned(),
+                exec_target: target,
+                ..Default::default()
+            })
+        })
+        .collect()
+}
 
 /// Installed applications across every channel. Blocking call — run on a
-/// background thread (dpkg/apt/flatpak are all queried once).
+/// background thread (dpkg, apt, snap and flatpak are asked at the same time).
 pub fn list() -> Result<Vec<SysApp>, String> {
-    let output = Command::new("python3")
-        .args(["-c", SCAN_SCRIPT])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("Could not run the inventory scan: {e}"))?;
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        return Err(if err.is_empty() {
-            "The inventory scan failed.".to_owned()
-        } else {
-            err
-        });
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let json: serde_json::Value = serde_json::from_str(text.trim())
-        .map_err(|e| format!("Could not parse the inventory: {e}"))?;
-    let Some(items) = json.as_array() else {
+    let channels: [fn() -> Vec<SysApp>; 4] = [apt_apps, snap_apps, flatpak_apps, local_apps];
+    let mut apps = native::parallel(&channels, 4, |f| f()).concat();
+    if apps.is_empty() {
         return Err("The inventory returned no data.".to_owned());
-    };
-    let mut apps = Vec::with_capacity(items.len());
-    for item in items {
-        let text = |key: &str| {
-            item.get(key)
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_owned()
-        };
-        let icon = text("icon");
-        let protected = text("protected");
-        apps.push(SysApp {
-            channel: text("channel"),
-            id: text("id"),
-            name: text("name"),
-            version: text("version"),
-            source: text("source"),
-            size_bytes: item.get("size").and_then(|v| v.as_i64()).unwrap_or(0),
-            icon: if icon.is_empty() { None } else { Some(icon) },
-            protected: if protected.is_empty() {
-                None
-            } else {
-                Some(protected)
-            },
-            installation: text("installation"),
-            branch: text("branch"),
-            desktop: text("desktop"),
-            exec_target: text("exec_target"),
-        });
     }
+    apps.sort_by_key(|a| a.name.to_lowercase());
     Ok(apps)
 }
 
-/// Root script shared by [`remove`], the uninstaller confirmation flow and the
-/// cleaner: one pkexec prompt, one python process doing the privileged work.
-pub const ROOT_SCRIPT: &str = r#"
-import json, subprocess, sys
-sel = json.loads(sys.argv[1])
-rc = 0
+/// The commands of a root plan, or the first thing in it that is not allowed.
+fn root_commands(plan: &Value) -> Result<Vec<Vec<String>>, String> {
+    let package = |n: &str| {
+        n.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && n.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+.-:".contains(c))
+    };
+    let revision = |r: &str| r.chars().all(|c| c.is_ascii_digit() || c == 'x');
+    let reference = |r: &str| {
+        r.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && r.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c))
+    };
+    let words = |text: &str| -> Vec<String> { text.split(' ').map(str::to_owned).collect() };
+    let names = |v: &Value, ok: &dyn Fn(&str) -> bool| -> Result<Vec<String>, String> {
+        v.as_array()
+            .ok_or("not a list")?
+            .iter()
+            .map(|n| match n.as_str() {
+                Some(name) if ok(name) => Ok(name.to_owned()),
+                _ => Err(n.to_string()),
+            })
+            .collect()
+    };
+    let keys = plan.as_object().ok_or("not a plan")?;
+    let known = [
+        "apt_remove",
+        "apt_purge",
+        "apt_autoremove",
+        "apt_clean",
+        "snap_remove",
+        "flatpak_remove",
+        "flatpak_unused_system",
+    ];
+    if let Some(key) = keys.keys().find(|k| !known.contains(&k.as_str())) {
+        return Err(key.clone());
+    }
+    let mut commands = Vec::new();
+    // In this fixed order, whatever the plan's own order is.
+    for key in known {
+        let Some(v) = keys.get(key) else { continue };
+        let on = *v == Value::Bool(true);
+        match key {
+            "apt_remove" | "apt_purge" => {
+                let names = names(v, &package)?;
+                if !names.is_empty() {
+                    let verb = &key["apt_".len()..];
+                    commands.push([words(&format!("apt-get {verb} -y")), names].concat());
+                }
+            }
+            "apt_autoremove" if on => commands.push(words("apt-get autoremove -y")),
+            "apt_clean" if on => commands.push(words("apt-get clean")),
+            "snap_remove" => {
+                for pair in v.as_array().ok_or("not a list")? {
+                    let pair = names(pair, &|_| true)?;
+                    let [name, rev] = pair.as_slice() else {
+                        return Err(format!("{pair:?}"));
+                    };
+                    if !crate::security::backend::app_name(name) || !revision(rev) {
+                        return Err(format!("{name} {rev}"));
+                    }
+                    let mut argv = words("snap remove");
+                    if !rev.is_empty() {
+                        argv.push(format!("--revision={rev}"));
+                    }
+                    argv.push(name.clone());
+                    commands.push(argv);
+                }
+            }
+            "flatpak_remove" => {
+                for name in names(v, &reference)? {
+                    let mut argv = words("flatpak uninstall --system -y --noninteractive");
+                    argv.push(name);
+                    commands.push(argv);
+                }
+            }
+            "flatpak_unused_system" if on => commands.push(words(
+                "flatpak uninstall --system --unused -y --noninteractive",
+            )),
+            _ => {}
+        }
+    }
+    Ok(commands)
+}
 
-def run(cmd):
-    global rc
-    print('$ ' + ' '.join(cmd), flush=True)
-    if cmd[0] == 'apt-get':
-        # Machine-readable progress for the Settings progress bar.
-        cmd = cmd[:1] + ['-o', 'APT::Status-Fd=1'] + cmd[1:]
-    # Stream line by line so the window shows live progress.
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                         text=True, bufsize=1)
-    for line in p.stdout:
-        print(line.rstrip('\n'), flush=True)
-    code = p.wait()
-    if code != 0 and rc == 0:
-        rc = code
-
-apt_remove = sel.get('apt_remove') or []
-if apt_remove:
-    run(['apt-get', 'remove', '-y'] + list(apt_remove))
-apt_purge = sel.get('apt_purge') or []
-if apt_purge:
-    run(['apt-get', 'purge', '-y'] + list(apt_purge))
-if sel.get('apt_autoremove'):
-    run(['apt-get', 'autoremove', '-y'])
-if sel.get('apt_clean'):
-    run(['apt-get', 'clean'])
-for name, rev in sel.get('snap_remove') or []:
-    cmd = ['snap', 'remove']
-    if rev:
-        cmd.append(f'--revision={rev}')
-    cmd.append(name)
-    run(cmd)
-for ref in sel.get('flatpak_remove') or []:
-    run(['flatpak', 'uninstall', '--system', '-y', '--noninteractive', ref])
-if sel.get('flatpak_unused_system'):
-    run(['flatpak', 'uninstall', '--system', '--unused', '-y', '--noninteractive'])
-sys.exit(rc)
-"#;
+/// Root side of [`remove`] and the cleaner: one pkexec prompt for one plan.
+/// Returns the first failing command's exit code.
+pub fn root_plan(args: &[String]) -> i32 {
+    let plan = args
+        .first()
+        .and_then(|a| serde_json::from_str(a).ok())
+        .unwrap_or(Value::Null);
+    let commands = match root_commands(&plan) {
+        Ok(commands) => commands,
+        Err(what) => {
+            say(&format!("refused: {what}"));
+            return native::REFUSED;
+        }
+    };
+    let mut result = 0;
+    for argv in commands {
+        say(&format!("$ {}", argv.join(" ")));
+        let mut cmd = Command::new(&argv[0]);
+        if argv[0] == "apt-get" {
+            // Machine-readable progress for the Settings progress bar.
+            cmd.args(["-o", "APT::Status-Fd=1"])
+                .env("DEBIAN_FRONTEND", "noninteractive");
+        }
+        cmd.args(&argv[1..]);
+        let code = native::stream(cmd, say);
+        if result == 0 {
+            result = code;
+        }
+    }
+    result
+}
 
 /// Simulate removing an apt package to show what else would disappear.
 /// Returns (all_removed, risky_removed) package names.
@@ -439,26 +668,9 @@ pub fn apt_removal_preview(package: &str) -> (Vec<String>, Vec<String>) {
             }
         }
     }
-    let risky = [
-        "app-hub",
-        "apt",
-        "dpkg",
-        "sudo",
-        "systemd",
-        "polkitd",
-        "pkexec",
-        "gdm3",
-        "gnome-shell",
-        "gnome-session-bin",
-        "ubuntu-session",
-        "network-manager",
-        "snapd",
-        "flatpak",
-        "xwayland",
-    ];
     let risky_removed = removed
         .iter()
-        .filter(|pkg| risky.iter().any(|r| *pkg == r) || pkg.starts_with("ubuntu-"))
+        .filter(|pkg| core_package(pkg))
         .cloned()
         .collect();
     (removed, risky_removed)
@@ -524,15 +736,11 @@ pub fn remove(app: &SysApp) -> Receiver<JobEvent> {
             jobs::spawn(cmd)
         }
         _ => {
-            let mut cmd = Command::new("python3");
-            cmd.args([
-                "-c",
-                "import sys; print(sys.argv[1]); sys.exit(1)",
-                &format!(
-                    "Uninstalling {} apps is not supported.",
-                    app.channel_label()
-                ),
-            ]);
+            let mut cmd = Command::new("sh");
+            cmd.args(["-c", "echo \"$0\"; exit 1"]).arg(format!(
+                "Uninstalling {} apps is not supported.",
+                app.channel_label()
+            ));
             cmd.stdin(Stdio::null());
             jobs::spawn(cmd)
         }
@@ -540,12 +748,83 @@ pub fn remove(app: &SysApp) -> Receiver<JobEvent> {
 }
 
 pub fn pkexec_root_plan(plan: &str) -> Receiver<JobEvent> {
-    let mut cmd = Command::new("pkexec");
-    cmd.args(["python3", "-c", ROOT_SCRIPT, plan]);
-    cmd.stdin(Stdio::null());
+    let mut cmd = native::helper("packages-root");
+    cmd.arg(plan);
     jobs::spawn(cmd)
 }
 
 fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn root_plans_are_checked() {
+        let plan = json!({"apt_clean": true, "apt_purge": ["g++", "libc6:amd64"],
+                          "snap_remove": [["foo", "12"], ["bar", ""]], "flatpak_remove": ["org.a.B//stable"]});
+        let lines: Vec<String> = root_commands(&plan)
+            .unwrap()
+            .iter()
+            .map(|c| c.join(" "))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                "apt-get purge -y g++ libc6:amd64",
+                "apt-get clean",
+                "snap remove --revision=12 foo",
+                "snap remove bar",
+                "flatpak uninstall --system -y --noninteractive org.a.B//stable",
+            ]
+        );
+        for bad in [
+            json!({"apt_remove": ["-oDPkg::Pre-Invoke::=id"]}),
+            json!({"apt_remove": ["a b"]}),
+            json!({"apt_remove": "firefox"}),
+            json!({"apt_remove": ["./x.deb"]}),
+            json!({"snap_remove": [["--purge", ""]]}),
+            json!({"snap_remove": [["foo", "1;id"]]}),
+            json!({"flatpak_remove": ["--all"]}),
+            json!({"run": ["id"]}),
+            json!([]),
+        ] {
+            assert!(root_commands(&bad).is_err(), "{bad}");
+        }
+        assert_eq!(root_commands(&json!({})), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn reads_package_sources() {
+        let archives = parse_archives(
+            "Package files:\n 100 /var/lib/dpkg/status\n     release a=now\n \
+             500 http://a/ubuntu r/main amd64 Packages\n     release v=1,o=Ubuntu,a=r,n=r,l=Ubuntu,c=main,b=amd64\n     origin a\n",
+        );
+        let text = "foo:\n  Installed: 2\n  Candidate: 2\n  Version table:\n *** 2 500\n        \
+                    500 http://a/ubuntu r/main amd64 Packages\n        100 /var/lib/dpkg/status\n\
+                    bar:\n  Installed: 1\n  Version table:\n     2 500\n        \
+                    500 http://a/ubuntu r/main amd64 Packages\n *** 1 100\n        100 /var/lib/dpkg/status\n";
+        let found = parse_sources(text, &archives);
+        assert_eq!(found.get("foo").map(String::as_str), Some("Ubuntu r/main"));
+        assert_eq!(found.get("bar"), None);
+    }
+
+    #[test]
+    fn reads_launchers() {
+        assert_eq!(
+            split_command(r#"env A=1 "/opt/my app/run" 'x y' a\ b %U"#),
+            ["env", "A=1", "/opt/my app/run", "x y", "a b", "%U"]
+        );
+        let entry = Entry::from([("Exec".to_owned(), "env A=1 sh -c x".to_owned())]);
+        assert!(exec_target(&entry).ends_with("/sh"));
+        let owners =
+            parse_owners("a, b: /x.desktop\nc:amd64: /y.desktop\ndiversion by d from: /z\n");
+        assert_eq!(
+            (owners["/x.desktop"].as_str(), owners["/y.desktop"].as_str()),
+            ("a", "c:amd64")
+        );
+    }
 }

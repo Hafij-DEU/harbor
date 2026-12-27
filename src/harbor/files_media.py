@@ -1,4 +1,4 @@
-"""Harbor Files: audio/video player for the preview pane.
+"""Reefora Files: audio/video player for the preview pane.
 
 Gtk.MediaFile is NOT used. GTK's GStreamer media backend (GstPlay over
 playbin3) aborts the whole process on every MP3 with GStreamer 1.28.2:

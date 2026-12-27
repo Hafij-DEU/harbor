@@ -1,10 +1,10 @@
-"""Harbor Files: first-run welcome, feature tour and setup wizard.
+"""Reefora Files: first-run welcome, feature tour and setup wizard.
 
 Shown once, the first time a window opens (setting "onboarded" is False).
 Closing it at any step never blocks the file manager: whatever was not
 confirmed stays as it was. Theme and accent preview live while choosing and
 are put back if the wizard is closed early; everything else is applied on
-"Start using Harbor Files". Settings > Appearance > Welcome reopens it.
+"Start using Reefora Files". Settings > Appearance > Welcome reopens it.
 """
 
 from gi.repository import Adw, GLib, Gtk, Pango

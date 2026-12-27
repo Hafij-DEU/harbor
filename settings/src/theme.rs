@@ -1010,6 +1010,8 @@ pub fn apply_style(ctx: &Context, pal: &Palette, mode: Mode) {
     style.visuals.selection.bg_fill = with_alpha(pal.accent, 140);
     style.visuals.selection.stroke = Stroke::new(1.0, pal.text);
     style.visuals.hyperlink_color = pal.accent;
+    style.visuals.window_shadow = egui::Shadow::NONE;
+    style.visuals.popup_shadow = egui::Shadow::NONE;
     style.visuals.window_stroke = Stroke::new(1.0, pal.card_border);
     style.visuals.window_corner_radius = egui::CornerRadius::same(pal.corner(8));
     style.visuals.menu_corner_radius = egui::CornerRadius::same(pal.corner(6));

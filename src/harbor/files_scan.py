@@ -1,9 +1,9 @@
-"""Harbor Files: "Scan phone QR" — open Harbor for Android's files over FTP.
+"""Reefora Files: "Scan phone QR" — open Harbor for Android's files over FTP.
 
 Two ways, one per page of the dialog:
 
 * Scan with this PC: the webcam reads the phone's ftp://harbor:PIN@ip:port/
-  code. Virtual cameras (v4l2loopback, e.g. MeshDrop's) and metadata nodes
+  code. Virtual cameras (v4l2loopback, e.g. Reefora Drop's) and metadata nodes
   are skipped.
 * Scan with the phone: the PC shows harborpair://ip:port/TOKEN. The phone
   starts its share and POSTs its ftp:// code with the token to /pair on a
@@ -159,7 +159,7 @@ def open_phone(win, text):
     got = parse_phone_qr(text)
     if got is None:
         win.notify_toast("That is not a Harbor phone code. On the phone open "
-                         "Harbor Files › Connect › Start sharing.", timeout=6)
+                         "Reefora Files › Connect › Start sharing.", timeout=6)
         return
     loc, user, password = got
     try:
@@ -219,7 +219,7 @@ class ScanDialog(Adw.Dialog):
         tv.add_top_bar(hb)
 
         cam = _page_box()
-        cam.append(Gtk.Label(label="On the phone open Harbor Files › Connect › Start sharing "
+        cam.append(Gtk.Label(label="On the phone open Reefora Files › Connect › Start sharing "
                                    "and hold its QR code up to the camera.", wrap=True))
         self.picture = Gtk.Picture(vexpand=True, content_fit=Gtk.ContentFit.CONTAIN)
         cam.append(self.picture)
@@ -228,7 +228,7 @@ class ScanDialog(Adw.Dialog):
         self.stack.add_titled_with_icon(cam, "camera", "Scan with this PC", "camera-web-symbolic")
 
         ph = _page_box()
-        ph.append(Gtk.Label(label="On the phone open Harbor Files › Connect, tap the scan-QR "
+        ph.append(Gtk.Label(label="On the phone open Reefora Files › Connect, tap the scan-QR "
                                   "icon and scan this code. The phone shares its storage and this "
                                   "PC opens it.", wrap=True))
         self.qr_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, vexpand=True,
@@ -310,7 +310,7 @@ class ScanDialog(Adw.Dialog):
             if st is not None and st.get_name() == "barcode":
                 text = st.get_string("symbol") or ""
                 if parse_phone_qr(text) is None:
-                    self.status.set_label("That QR code is not from Harbor Files for Android.")
+                    self.status.set_label("That QR code is not from Reefora Files for Android.")
                     return
                 self._finish(text)
 

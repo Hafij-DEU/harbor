@@ -1,4 +1,4 @@
-"""Harbor Files: "What's using space". Lists what is inside a folder,
+"""Reefora Files: "What's using space". Lists what is inside a folder,
 biggest first, with a bar for each. Double-click a folder to look inside it;
 Back goes up again; "Show in window" opens the folder in the current tab."""
 

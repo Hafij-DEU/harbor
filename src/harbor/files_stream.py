@@ -1,4 +1,4 @@
-"""Harbor Files: play big videos and music from the phone without copying first.
+"""Reefora Files: play big videos and music from the phone without copying first.
 
 The phone shares over FTP. gvfs can't seek in FTP files, so a player reading
 through it could only start at the beginning, and Harbor's usual way (copy

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Harbor Face Unlock — shared PAM + OpenCV (YuNet/SFace) backend for Harbor Settings and Fusion Desk."""
+"""Harbor Face Unlock — shared PAM + OpenCV (YuNet/SFace) backend for Reefora Settings and Fusion Desk."""
 
 import json
 import os

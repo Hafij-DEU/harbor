@@ -4,14 +4,11 @@
 //! and app data left behind by removed Flatpak/Snap apps. User files go to
 //! the Trash (recoverable); privileged work runs through one pkexec prompt.
 
-use std::process::{Command, Stdio};
 use std::sync::mpsc::Receiver;
 
-use crate::inventory::ROOT_SCRIPT;
+use crate::browser_clean;
 use crate::jobs::{self, JobEvent};
-
-/// Per-browser deep clean (shared with App Hub): `scan` / `delete JSON`.
-pub const BROWSER_SCRIPT: &str = include_str!("browser_clean.py");
+use crate::native::{self, exec, files, have, run, say};
 
 fn str_list(v: Option<&serde_json::Value>) -> Vec<String> {
     v.and_then(|v| v.as_array())
@@ -23,22 +20,7 @@ fn str_list(v: Option<&serde_json::Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Browser deep-clean groups. Never fails the whole scan.
-fn browser_groups() -> Vec<serde_json::Value> {
-    let Ok(out) = Command::new("python3")
-        .args(["-I", "-c", BROWSER_SCRIPT, "scan"])
-        .stdin(Stdio::null())
-        .output()
-    else {
-        return Vec::new();
-    };
-    serde_json::from_str::<serde_json::Value>(String::from_utf8_lossy(&out.stdout).trim())
-        .ok()
-        .and_then(|v| v.as_array().cloned())
-        .unwrap_or_default()
-}
-
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize)]
 pub struct CleanerItem {
     pub label: String,
     pub detail: String,
@@ -54,7 +36,7 @@ pub struct CleanerItem {
     pub procs: Vec<String>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize)]
 pub struct CleanerGroup {
     pub title: String,
     pub description: String,
@@ -88,318 +70,237 @@ impl CleanerGroup {
     }
 }
 
-const SCAN_SCRIPT: &str = r#"
-import glob, json, os, re, subprocess, sys
-import shlex
+/// Names after "Remv " in an apt simulation.
+fn parse_removed(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|l| l.strip_prefix("Remv ")?.split_whitespace().next())
+        .map(str::to_owned)
+        .collect()
+}
 
-home = os.path.expanduser('~')
-out = []
+fn root_group(title: &str, description: &str, step: &str, items: Vec<CleanerItem>) -> CleanerGroup {
+    CleanerGroup {
+        title: title.to_owned(),
+        description: description.to_owned(),
+        granular: step.is_empty(),
+        action: "root".to_owned(),
+        root_plan: if step.is_empty() {
+            Vec::new()
+        } else {
+            vec![vec![step.to_owned()]]
+        },
+        items,
+        enabled: true,
+        ..Default::default()
+    }
+}
 
-def dir_size(path):
-    total = 0
-    if os.path.isfile(path) or os.path.islink(path):
-        try:
-            return os.lstat(path).st_size
-        except OSError:
-            return 0
-    for root, _dirs, files in os.walk(path, onerror=lambda e: None):
-        for name in files:
-            try:
-                total += os.lstat(os.path.join(root, name)).st_size
-            except OSError:
-                pass
-    return total
+fn item(label: &str, detail: &str, size: i64, step: &[&str]) -> CleanerItem {
+    CleanerItem {
+        label: label.to_owned(),
+        detail: detail.to_owned(),
+        size,
+        selected: true,
+        step: step.iter().map(|s| (*s).to_owned()).collect(),
+        ..Default::default()
+    }
+}
 
-def installed_flatpak_ids():
-    ids = set()
-    try:
-        r = subprocess.run(['flatpak', 'list', '--app', '--columns=application,installation'],
-                           capture_output=True, text=True, timeout=30)
-        for line in r.stdout.splitlines():
-            cols = line.split('\t')
-            if cols and cols[0].strip():
-                ids.add(cols[0].strip())
-    except Exception:
-        pass
-    return ids
+fn package_files() -> CleanerGroup {
+    let items = files::list("/var/cache/apt/archives")
+        .iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "deb"))
+        .map(|p| item(&files::name(p), "", files::size(p), &[]))
+        .collect();
+    root_group(
+        "Downloaded package files",
+        "Old .deb files in /var/cache/apt/archives. apt downloads them again if needed.",
+        "apt_clean",
+        items,
+    )
+}
 
-def installed_snaps():
-    names = set()
-    try:
-        r = subprocess.run(['snap', 'list'], capture_output=True, text=True, timeout=30)
-        for line in r.stdout.splitlines()[1:]:
-            if line.split():
-                names.add(line.split()[0])
-    except Exception:
-        pass
-    return names
+fn unused_packages() -> CleanerGroup {
+    let names = parse_removed(&run(&["apt-get", "-s", "autoremove"], 120).out);
+    let sizes = crate::inventory::package_sizes(&names);
+    let items = names
+        .iter()
+        .map(|n| item(n, "", sizes.get(n).copied().unwrap_or(0), &[]))
+        .collect();
+    root_group(
+        "Unused dependencies",
+        "Packages installed only as dependencies of apps that are gone (apt autoremove).",
+        "apt_autoremove",
+        items,
+    )
+}
 
-def rc_packages():
-    try:
-        r = subprocess.run(['dpkg-query', '-W', '-f=${db:Status-Abbrev} ${Package}\n'],
-                           capture_output=True, text=True, timeout=60)
-        return [line.split()[1] for line in r.stdout.splitlines() if line.startswith('rc')]
-    except Exception:
-        return []
+fn leftover_settings() -> CleanerGroup {
+    let text = run(
+        &[
+            "dpkg-query",
+            "-W",
+            "-f=${db:Status-Abbrev} ${binary:Package}\n",
+        ],
+        60,
+    )
+    .out;
+    let items = text
+        .lines()
+        .filter(|l| l.starts_with("rc"))
+        .filter_map(|l| l.split_whitespace().nth(1))
+        .map(|p| {
+            let detail = "dpkg “rc” — config kept by the package manager";
+            item(p, detail, 0, &["apt_purge", p])
+        })
+        .collect();
+    root_group(
+        "Leftover system settings",
+        "Configuration files in /etc kept after removing these packages (dpkg “rc” state).",
+        "",
+        items,
+    )
+}
 
-def apt_size(name):
-    try:
-        import apt
-        cache = apt.Cache()
-        if name in cache and cache[name].installed:
-            return int(cache[name].installed.installed_size)
-    except Exception:
-        pass
-    return 0
+fn old_snaps() -> CleanerGroup {
+    let text = run(&["snap", "list", "--all"], 30).out;
+    let items = text
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            if cols.len() < 6 || !cols.last()?.contains("disabled") {
+                return None;
+            }
+            let (name, rev) = (cols[0], cols[2]);
+            let file = format!("/var/lib/snapd/snaps/{name}_{rev}.snap");
+            Some(item(
+                &format!("{name} (revision {rev})"),
+                "disabled revision kept after an update",
+                files::size(file.as_ref()),
+                &["snap_remove", name, rev],
+            ))
+        })
+        .collect();
+    root_group(
+        "Old Snap versions",
+        "Disabled revisions kept after snap updates.",
+        "",
+        items,
+    )
+}
 
-def apt_autoremove():
-    try:
-        r = subprocess.run(['apt-get', '-s', 'autoremove'],
-                           capture_output=True, text=True, timeout=120)
-        names = [line.split()[1] for line in r.stdout.splitlines()
-                 if line.startswith('Remv ')]
-        return names
-    except Exception:
-        return []
+/// The numbered (name, branch) lines of `flatpak uninstall`.
+fn parse_flatpak_refs(text: &str) -> Vec<(&str, &str)> {
+    text.lines()
+        .filter_map(|line| {
+            let mut words = line
+                .split_whitespace()
+                .filter(|w| !w.starts_with('[') && !w.ends_with(']'));
+            words.next()?.strip_suffix('.')?.parse::<u32>().ok()?;
+            Some((words.next()?, words.next()?))
+        })
+        .collect()
+}
 
-def snap_old_revisions():
-    items = []
-    try:
-        r = subprocess.run(['snap', 'list', '--all'], capture_output=True, text=True, timeout=30)
-        for line in r.stdout.splitlines()[1:]:
-            cols = line.split()
-            if len(cols) < 6:
-                continue
-            name, rev = cols[0], cols[2]
-            notes = cols[-1]
-            if 'disabled' not in notes:
-                continue
-            path = f'/var/lib/snapd/snaps/{name}_{rev}.snap'
-            size = os.path.getsize(path) if os.path.exists(path) else 0
-            items.append({'label': f'{name} (revision {rev})',
-                          'detail': 'disabled revision kept after an update',
-                          'size': size, 'path': '',
-                          'step': ['snap_remove', name, rev]})
-    except Exception:
-        pass
-    return items
+fn unused_flatpaks() -> CleanerGroup {
+    let mut group = root_group(
+        "Unused Flatpak runtimes",
+        "Runtimes and extensions no installed Flatpak app needs.",
+        "flatpak_unused_system",
+        Vec::new(),
+    );
+    for scope in ["--system", "--user"] {
+        // Answering "n" lists them and changes nothing.
+        let cmd = exec::command(&["flatpak", "uninstall", scope, "--unused"]);
+        let text = exec::collect(cmd, 60, "n\n").out;
+        let refs = parse_flatpak_refs(&text);
+        match (scope, refs.is_empty()) {
+            ("--system", true) => group.root_plan.clear(),
+            ("--user", false) => group.user_cmds.push(
+                "flatpak uninstall --user --unused -y --noninteractive"
+                    .split(' ')
+                    .map(str::to_owned)
+                    .collect(),
+            ),
+            _ => {}
+        }
+        group.items.extend(refs.iter().map(|(name, branch)| {
+            let detail = format!("{branch} · {}", &scope[2..]);
+            item(name, &detail, 0, &["flatpak_unused", scope])
+        }));
+    }
+    group
+}
 
-def flatpak_unused():
-    found, scopes = [], []
-    flatpak = None
-    from shutil import which
-    flatpak = which('flatpak')
-    if not flatpak:
-        return found, scopes
-    for scope in ('--system', '--user'):
-        try:
-            r = subprocess.run([flatpak, 'uninstall', scope, '--unused'],
-                               input='n\n', capture_output=True, text=True,
-                               timeout=60)
-        except Exception:
-            continue
-        refs = re.findall(r'^\s*\d+\.\s+(?:\[\S+\]\s+)?(\S+)\s+(\S+)', r.stdout, re.MULTILINE)
-        if refs:
-            scopes.append(scope)
-            found += [{'label': ref, 'detail': f'{branch} · {scope[2:]}',
-                       'size': 0, 'path': '', 'step': ['flatpak_unused', scope]} for ref, branch in refs]
-    return found, scopes
+/// Folders in `dir` that belong to none of the `installed` apps.
+fn orphans(dir: &str, installed: &[String], detail: &str) -> Vec<CleanerItem> {
+    files::list(files::expand(dir))
+        .iter()
+        .filter(|p| p.is_dir() && !installed.contains(&files::name(p)))
+        .map(|p| CleanerItem {
+            path: p.to_string_lossy().into_owned(),
+            ..item(&files::name(p), detail, files::size(p), &[])
+        })
+        .filter(|i| i.size > 0)
+        .collect()
+}
 
-def orphaned_app_data():
-    items = []
-    fp = installed_flatpak_ids()
-    for path in glob.glob(os.path.join(home, '.var/app/*')):
-        fid = os.path.basename(path)
-        if fid not in fp:
-            try:
-                size = dir_size(path)
-            except Exception:
-                size = 0
-            if size > 0:
-                items.append({'label': fid, 'detail': '~/.var/app — app data of an uninstalled Flatpak',
-                              'size': size, 'path': path, 'step': []})
-    snaps = installed_snaps()
-    for path in glob.glob(os.path.join(home, 'snap/*/')):
-        name = os.path.basename(path.rstrip('/'))
-        if name not in snaps:
-            try:
-                size = dir_size(path)
-            except Exception:
-                size = 0
-            if size > 0:
-                items.append({'label': name, 'detail': '~/snap — data of an uninstalled snap',
-                              'size': size, 'path': path, 'step': []})
-    return items
+/// The first column of a list command. `None` when the command is there but
+/// failed: then nothing may be taken for left behind.
+fn installed(argv: &[&str], skip: usize) -> Option<Vec<String>> {
+    if !have(argv[0]) {
+        return Some(Vec::new());
+    }
+    let list = run(argv, 30);
+    list.ok().then(|| {
+        list.out
+            .lines()
+            .skip(skip)
+            .filter_map(|l| l.split_whitespace().next())
+            .map(str::to_owned)
+            .collect()
+    })
+}
 
-def apt_archives():
-    files = glob.glob('/var/cache/apt/archives/*.deb')
-    return [{'label': os.path.basename(f), 'detail': '', 'size': os.path.getsize(f),
-             'path': '', 'step': []} for f in files]
-
-archives = apt_archives()
-out.append({'title': 'Downloaded package files',
-            'description': 'Old .deb files in /var/cache/apt/archives. apt downloads them again if needed.',
-            'granular': False, 'action': 'root', 'items': archives,
-            'root_plan': 'apt_clean', 'user_cmds': []})
-
-auto = apt_autoremove()
-out.append({'title': 'Unused dependencies',
-            'description': 'Packages installed only as dependencies of apps that are gone (apt autoremove).',
-            'granular': False, 'action': 'root',
-            'items': [{'label': n, 'detail': '', 'size': apt_size(n), 'path': '', 'step': []}
-                      for n in auto],
-            'root_plan': 'apt_autoremove', 'user_cmds': []})
-
-residual = rc_packages()
-out.append({'title': 'Leftover system settings',
-            'description': 'Configuration files in /etc kept after removing these packages (dpkg “rc” state).',
-            'granular': True, 'action': 'root',
-            'items': [{'label': p, 'detail': 'dpkg “rc” — config kept by the package manager',
-                       'size': 0, 'path': '', 'step': ['apt_purge', p]} for p in residual],
-            'root_plan': '', 'user_cmds': []})
-
-old_snaps = snap_old_revisions()
-out.append({'title': 'Old Snap versions',
-            'description': 'Disabled revisions kept after snap updates.',
-            'granular': True, 'action': 'root', 'items': old_snaps,
-            'root_plan': '', 'user_cmds': []})
-
-unused, scopes = flatpak_unused()
-out.append({'title': 'Unused Flatpak runtimes',
-            'description': 'Runtimes and extensions no installed Flatpak app needs.',
-            'granular': False, 'action': 'root', 'items': unused,
-            'root_plan': 'flatpak_unused_system' if '--system' in scopes else '',
-            'user_cmds': [(['flatpak', 'uninstall', '--user', '--unused', '-y', '--noninteractive'])]
-                          if '--user' in scopes else []})
-
-orphans = orphaned_app_data()
-out.append({'title': 'App data of removed applications',
-            'description': 'Settings and data of Flatpak and snap apps that are no longer installed. Moved to the Trash.',
-            'granular': True, 'action': 'trash', 'items': orphans,
-            'root_plan': '', 'user_cmds': []})
-
-out = [g for g in out if g['items']]
-print(json.dumps(out))
-"#;
+fn removed_app_data() -> CleanerGroup {
+    let mut items = Vec::new();
+    if let Some(ids) = installed(&["flatpak", "list", "--app", "--columns=application"], 0) {
+        let detail = "~/.var/app — app data of an uninstalled Flatpak";
+        items.extend(orphans("~/.var/app", &ids, detail));
+    }
+    if let Some(names) = installed(&["snap", "list"], 1) {
+        let detail = "~/snap — data of an uninstalled snap";
+        items.extend(orphans("~/snap", &names, detail));
+    }
+    CleanerGroup {
+        action: "trash".to_owned(),
+        ..root_group(
+            "App data of removed applications",
+            "Settings and data of Flatpak and snap apps that are no longer installed. Moved to the Trash.",
+            "",
+            items,
+        )
+    }
+}
 
 /// Scan the system for cleanable space. Blocking; run on a background thread.
 pub fn scan() -> Result<Vec<CleanerGroup>, String> {
-    let output = Command::new("python3")
-        .args(["-c", SCAN_SCRIPT])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("Could not run the cleaner scan: {e}"))?;
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        return Err(if err.is_empty() {
-            "The cleaner scan failed.".to_owned()
-        } else {
-            err
-        });
+    let parts: [fn() -> CleanerGroup; 6] = [
+        package_files,
+        unused_packages,
+        leftover_settings,
+        old_snaps,
+        unused_flatpaks,
+        removed_app_data,
+    ];
+    let mut groups = Vec::new();
+    if std::env::var("REEFORA_SETTINGS_OPEN_CLEANER").as_deref() != Ok("browsers") {
+        groups = native::parallel(&parts, 4, |part| part());
+        groups.retain(|g| !g.items.is_empty());
     }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let json: serde_json::Value = serde_json::from_str(text.trim())
-        .map_err(|e| format!("Could not parse the cleaner scan: {e}"))?;
-    let Some(groups) = json.as_array() else {
-        return Err("The cleaner returned no data.".to_owned());
-    };
-    let mut groups = groups.clone();
-    if std::env::var("WIN11_SETTINGS_OPEN_CLEANER").as_deref() == Ok("browsers") {
-        groups.clear();
-    }
-    groups.extend(browser_groups());
-    let mut result = Vec::new();
-    for g in groups {
-        let items = g
-            .get("items")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default()
-            .iter()
-            .map(|i| CleanerItem {
-                label: i
-                    .get("label")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_owned(),
-                detail: i
-                    .get("detail")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_owned(),
-                size: i.get("size").and_then(|v| v.as_i64()).unwrap_or(0),
-                selected: i.get("selected").and_then(|v| v.as_bool()).unwrap_or(true),
-                path: i
-                    .get("path")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_owned(),
-                step: i
-                    .get("step")
-                    .and_then(|v| v.as_array())
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|v| v.as_str().map(str::to_owned))
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-                paths: str_list(i.get("paths")),
-                procs: str_list(i.get("procs")),
-            })
-            .collect();
-        result.push(CleanerGroup {
-            title: g
-                .get("title")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_owned(),
-            description: g
-                .get("description")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_owned(),
-            granular: g.get("granular").and_then(|v| v.as_bool()).unwrap_or(true),
-            action: g
-                .get("action")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_owned(),
-            root_plan: g
-                .get("root_plan")
-                .and_then(|v| v.as_str())
-                .map(|s| {
-                    if s.is_empty() {
-                        Vec::new()
-                    } else {
-                        vec![vec![s.to_owned()]]
-                    }
-                })
-                .unwrap_or_default(),
-            user_cmds: g
-                .get("user_cmds")
-                .and_then(|v| v.as_array())
-                .map(|cmds| {
-                    cmds.iter()
-                        .filter_map(|s| {
-                            s.as_array().map(|a| {
-                                a.iter()
-                                    .filter_map(|v| v.as_str().map(str::to_owned))
-                                    .collect()
-                            })
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            note: g
-                .get("note")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_owned(),
-            items,
-            enabled: true,
-        });
-    }
-    Ok(result)
+    groups.extend(browser_clean::scan());
+    Ok(groups)
 }
 
 /// The user's pick from a scan, ready for [`execute`].
@@ -495,73 +396,61 @@ pub fn selection(groups: &[CleanerGroup]) -> CleanerSelection {
     }
 }
 
+/// Start the clean-up; its output streams into the activity log.
 pub fn execute(sel: &CleanerSelection) -> Receiver<JobEvent> {
-    let plan_json = serde_json::Value::Object(sel.plan.clone()).to_string();
-    let trash = serde_json::to_string(&sel.trash).unwrap_or_else(|_| "[]".to_owned());
-    let user = serde_json::to_string(&sel.user).unwrap_or_else(|_| "[]".to_owned());
-    let root_script = ROOT_SCRIPT;
-    let delete = serde_json::to_string(&sel.delete).unwrap_or_else(|_| "[]".to_owned());
+    let plan = serde_json::json!({
+        "delete": sel.delete, "trash": sel.trash, "user": sel.user, "root": sel.plan,
+    });
+    let mut cmd = native::helper("clean");
+    cmd.arg(plan.to_string());
+    jobs::spawn(cmd)
+}
 
-    // Everything user-side first (Trash, --user commands); then one pkexec
-    // prompt for the root plan, streaming its output.
-    let script = r#"
-import json, os, subprocess, sys
-
-trash = json.loads(sys.argv[1])
-user = json.loads(sys.argv[2])
-plan_json, root_script = sys.argv[3], sys.argv[4]
-delete, browser_script = json.loads(sys.argv[5]), sys.argv[6]
-need_root = bool(json.loads(plan_json))
-
-rc = 0
-if delete:
-    r = subprocess.run(['python3', '-I', '-c', browser_script, 'delete', json.dumps(delete)],
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    for line in (r.stdout or '').splitlines():
-        print(line, flush=True)
-    rc = rc or r.returncode
-for path in trash:
-    r = subprocess.run(['gio', 'trash', '--', path], capture_output=True, text=True)
-    if r.returncode == 0:
-        print(f'moved to Trash: {path}', flush=True)
-    else:
-        rc = rc or r.returncode
-        print(f'could not trash {path}: {r.stderr.strip()}', flush=True)
-
-for cmd in user:
-    print('$ ' + ' '.join(cmd), flush=True)
-    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    for line in (r.stdout or '').splitlines():
-        print(line, flush=True)
-    if r.returncode != 0:
-        rc = rc or r.returncode
-
-if need_root:
-    r = subprocess.run(['pkexec', 'python3', '-c', root_script, plan_json],
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    for line in (r.stdout or '').splitlines():
-        print(line, flush=True)
-    if r.returncode != 0:
-        rc = rc or r.returncode
-
-print('Free-up-space finished.', flush=True)
-sys.exit(rc)
-"#;
-    jobs::spawn({
-        let mut cmd = Command::new("python3");
-        cmd.args([
-            "-c",
-            script,
-            &trash,
-            &user,
-            &plan_json,
-            root_script,
-            &delete,
-            BROWSER_SCRIPT,
-        ]);
-        cmd.stdin(Stdio::null());
-        cmd
-    })
+/// The helper side of [`execute`]: everything of the user first (browser
+/// data, Trash, `--user` commands), then one pkexec prompt for the root plan.
+/// Returns the first failure's exit code.
+pub fn run_plan(args: &[String]) -> i32 {
+    let Some(plan) = args
+        .first()
+        .and_then(|a| serde_json::from_str::<serde_json::Value>(a).ok())
+    else {
+        say("no plan");
+        return 2;
+    };
+    let list = |v: &serde_json::Value| v.as_array().cloned().unwrap_or_default();
+    let mut result = 0;
+    let mut note = |code: i32| {
+        if result == 0 {
+            result = code;
+        }
+    };
+    for row in list(&plan["delete"]) {
+        let (paths, procs) = (str_list(row.get("paths")), str_list(row.get("procs")));
+        let label = row["label"].as_str().unwrap_or("");
+        note(i32::from(!browser_clean::delete(label, &paths, &procs)));
+    }
+    for path in str_list(plan.get("trash")) {
+        let done = run(&["gio", "trash", "--", &path], 600);
+        if done.ok() {
+            say(&format!("moved to Trash: {path}"));
+        } else {
+            say(&format!("could not trash {path}: {}", done.err.trim()));
+        }
+        note(done.code);
+    }
+    for argv in list(&plan["user"]) {
+        let argv = str_list(Some(&argv));
+        if !argv.is_empty() {
+            note(native::run_log(exec::command(&argv)));
+        }
+    }
+    if plan["root"].as_object().is_some_and(|r| !r.is_empty()) {
+        let mut cmd = native::helper("packages-root");
+        cmd.arg(plan["root"].to_string());
+        note(native::stream(cmd, say));
+    }
+    say("Free-up-space finished.");
+    result
 }
 
 pub fn human_bytes(bytes: i64) -> String {
@@ -581,5 +470,23 @@ pub fn human_bytes(bytes: i64) -> String {
         format!("{size:.0} {}", units[unit])
     } else {
         format!("{size:.1} {}", units[unit])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_simulations() {
+        assert_eq!(
+            parse_removed("Reading...\nRemv libfoo [1.2]\nInst x\n"),
+            ["libfoo"]
+        );
+        let text = "These runtimes:\n\n 1.\t \torg.a.Platform\t46\tr\n 2. [✓] org.b.GL 1.4 r\n\nUninstall? n\n";
+        assert_eq!(
+            parse_flatpak_refs(text),
+            [("org.a.Platform", "46"), ("org.b.GL", "1.4")]
+        );
     }
 }

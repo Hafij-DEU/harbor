@@ -1,8 +1,8 @@
-"""Harbor Files: open this PC's shared folders on a phone over a plain USB cable.
+"""Reefora Files: open this PC's shared folders on a phone over a plain USB cable.
 
 No tethering and no developer settings. While Send by Wi-Fi is on, the share
 runner can switch a plugged-in Android phone into "USB accessory" mode
-(Android Open Accessory). The phone then asks once to open Harbor Files,
+(Android Open Accessory). The phone then asks once to open Reefora Files,
 and Harbor on the phone reaches the share through the cable.
 
 How the cable link works:
@@ -47,7 +47,7 @@ import threading
 GOOGLE_VID = 0x18D1
 ACCESSORY_PIDS = (0x2D00, 0x2D01, 0x2D04, 0x2D05)
 
-# The phone's Harbor Files matches these (res/xml/usb_accessory.xml).
+# The phone's Reefora Files matches these (res/xml/usb_accessory.xml).
 MANUFACTURER = "Hafij"
 MODEL = "Harbor Files"
 DESCRIPTION = "Open this PC's shared folders"

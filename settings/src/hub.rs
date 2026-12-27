@@ -10,6 +10,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::Receiver;
 
 use crate::jobs::{self, JobEvent};
+use crate::native::files;
 use crate::system::command_exists;
 
 #[derive(Clone)]
@@ -150,7 +151,7 @@ pub fn list() -> Result<Vec<HubApp>, String> {
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         return Err(if err.is_empty() {
-            "App Hub could not list applications.".to_owned()
+            "Reefora Hub could not list applications.".to_owned()
         } else {
             err
         });
@@ -351,7 +352,7 @@ impl Favorite {
             "apt" => "Deb",
             "snap" => "Snap",
             "flatpak" => "Flatpak",
-            "hub" => "App Hub",
+            "hub" => "Reefora Hub",
             "github" => "GitHub .deb",
             "deb-url" => ".deb download",
             "appimage-url" => "AppImage",
@@ -390,7 +391,7 @@ impl Favorite {
                     id
                 )
             }
-            "hub" => format!("App Hub: latest release of {}", self.name),
+            "hub" => format!("Reefora Hub: latest release of {}", self.name),
             "github" => format!("latest .deb from github.com/{}/releases", self.id),
             "deb-url" => self.url.clone(),
             "appimage-url" => format!("AppImage from {}", self.url),
@@ -510,7 +511,7 @@ pub fn run_favorite(favorite: &Favorite) -> Receiver<JobEvent> {
         _ => {
             // These downloads go through App Hub's own helper; explain instead
             // of half-installing something.
-            let message = format!("Install this one from App Hub: {}", favorite.describe());
+            let message = format!("Install this one from Reefora Hub: {}", favorite.describe());
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let _ = tx.send(JobEvent::Line(message.clone()));
@@ -526,11 +527,11 @@ pub fn run_favorite(favorite: &Favorite) -> Receiver<JobEvent> {
 
 // ----------------------------------------------------------------- library
 // The Library: GitHub projects that publish .deb releases, grouped by owner.
-// Read through App Hub's own module so it honours the same shipped defaults,
-// user additions (`app-hub add`) and removals; hidden entirely without App Hub.
+// The shipped defaults and the user's own list (additions with `app-hub add`,
+// removals) are App Hub's two files; hidden entirely without App Hub.
 
 /// One Library entry (an extra GitHub project with .deb releases).
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct LibraryApp {
     pub id: String,
     pub name: String,
@@ -543,70 +544,120 @@ pub struct LibraryApp {
     pub section: String,
 }
 
+const HUB_DIR: &str = "/usr/lib/app-hub";
+
+/// App Hub's record of the user's own Library: `apps` and `removed` (ids).
+fn library_file() -> std::path::PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| files::home().join(".config"), std::path::PathBuf::from)
+        .join("app-hub/library.json")
+}
+
+fn read_library(path: &std::path::Path) -> Result<serde_json::Value, String> {
+    if !path.exists() {
+        return Ok(serde_json::json!({}));
+    }
+    serde_json::from_str(&files::read(path))
+        .ok()
+        .filter(serde_json::Value::is_object)
+        .ok_or_else(|| format!("Could not read the Library ({})", path.display()))
+}
+
+fn shipped_library() -> serde_json::Value {
+    read_library(&std::path::Path::new(HUB_DIR).join("library-default.json")).unwrap_or_default()
+}
+
+fn entries(library: &serde_json::Value) -> &[serde_json::Value] {
+    library["apps"].as_array().map_or(&[], Vec::as_slice)
+}
+
+/// The shipped entries without the removed ones, then the user's own. The
+/// user's copy of a shipped entry wins (e.g. moved to My Apps).
+fn merge_library(shipped: &serde_json::Value, user: &serde_json::Value) -> Vec<LibraryApp> {
+    let own = |id: &serde_json::Value| entries(user).iter().find(|e| e["id"] == *id);
+    let removed =
+        |id: &serde_json::Value| user["removed"].as_array().is_some_and(|r| r.contains(id));
+    let mut seen = HashSet::new();
+    entries(shipped)
+        .iter()
+        .map(|e| own(&e["id"]).unwrap_or(e))
+        .chain(entries(user))
+        .filter(|e| !removed(&e["id"]))
+        .filter_map(|e| {
+            let text = |key: &str| e[key].as_str().unwrap_or("").to_owned();
+            let (id, repo, owner, icon) = (text("id"), text("repo"), text("owner"), text("icon"));
+            (!id.is_empty() && seen.insert(id.clone())).then(|| LibraryApp {
+                id,
+                name: text("name"),
+                summary: text("summary"),
+                owner: if owner.is_empty() {
+                    repo.split('/').next().unwrap_or("").to_owned()
+                } else {
+                    owner
+                },
+                repo,
+                icon: match icon.as_str() {
+                    "" => None,
+                    path if path.starts_with('/') => Some(icon),
+                    name => Some(format!("{HUB_DIR}/icons/{name}")),
+                },
+                section: text("section"),
+            })
+        })
+        .collect()
+}
+
 /// Load the Library. Returns an empty list when App Hub is absent.
 pub fn load_library() -> Result<Vec<LibraryApp>, String> {
     if !available() {
         return Ok(Vec::new());
     }
-    let script = r#"
-import json, sys
-sys.path.insert(0, "/usr/lib/app-hub")
-try:
-    from app_hub import library
-    apps = library.load_apps()
-except Exception as e:
-    sys.stderr.write(str(e))
-    sys.exit(1)
-print(json.dumps([{
-    "id": a.id,
-    "name": a.name,
-    "summary": a.summary,
-    "repo": a.repo,
-    "owner": getattr(a, "owner", "") or a.repo.split("/")[0],
-    "icon": getattr(a, "icon", "") or "",
-    "section": getattr(a, "section", "") or "",
-} for a in apps]))
-"#;
-    let output = Command::new("python3")
-        .args(["-Is", "-c", script])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("Could not read the Library: {e}"))?;
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        return Err(if err.is_empty() {
-            "Could not read the Library.".to_owned()
-        } else {
-            err
-        });
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let json: serde_json::Value = serde_json::from_str(text.trim())
-        .map_err(|e| format!("Could not parse the Library: {e}"))?;
-    let Some(items) = json.as_array() else {
-        return Ok(Vec::new());
-    };
-    Ok(items
+    let user = read_library(&library_file()).unwrap_or_default();
+    Ok(merge_library(&shipped_library(), &user))
+}
+
+/// The user's file without `id`. A shipped app that was moved to My Apps goes
+/// back to the Library; any other shipped one is marked as removed.
+fn without(
+    mut user: serde_json::Value,
+    shipped: &serde_json::Value,
+    id: &str,
+) -> serde_json::Value {
+    let moved = entries(&user)
         .iter()
-        .map(|item| {
-            let text = |key: &str| {
-                item.get(key)
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_owned()
-            };
-            let icon = text("icon");
-            LibraryApp {
-                id: text("id"),
-                name: text("name"),
-                summary: text("summary"),
-                repo: text("repo"),
-                owner: text("owner"),
-                icon: if icon.is_empty() { None } else { Some(icon) },
-                section: text("section"),
-            }
-        })
-        .collect())
+        .any(|e| e["id"] == id && e["section"] == "mine");
+    let left: Vec<_> = entries(&user)
+        .iter()
+        .filter(|e| e["id"] != id)
+        .cloned()
+        .collect();
+    let mut removed: Vec<String> = user["removed"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.as_str().map(str::to_owned))
+        .collect();
+    if !moved && entries(shipped).iter().any(|e| e["id"] == id) {
+        removed.push(id.to_owned());
+        removed.sort();
+        removed.dedup();
+    }
+    user["apps"] = left.into();
+    user["removed"] = removed.into();
+    user
+}
+
+/// Take an app out of the Library or My Apps; nothing is uninstalled.
+pub fn remove_library_app(id: &str) -> Result<(), String> {
+    let path = library_file();
+    // A file that cannot be read is left alone, not replaced.
+    let user = without(read_library(&path)?, &shipped_library(), id);
+    let text = serde_json::to_string_pretty(&user).map_err(|e| e.to_string())?;
+    path.parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|_| files::write_atomic(&path, &text, 0o644))
+        .map_err(|e| format!("Could not save the Library: {}", crate::native::reason(&e)))
 }
 
 /// Add a GitHub project to the Library (`app-hub add <owner/repo>`;
@@ -616,4 +667,37 @@ pub fn add_library_app(spec: &str) -> Receiver<JobEvent> {
     cmd.args(["add", spec]);
     cmd.stdin(Stdio::null());
     jobs::spawn(cmd)
+}
+
+#[cfg(test)]
+mod library_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn library_merges_and_removes_like_app_hub() {
+        let shipped = json!({"apps": [{"id": "a", "repo": "o/a", "icon": "a.png"}, {"id": "b", "repo": "o/b"}]});
+        let user = json!({"apps": [{"id": "b", "repo": "o/b", "section": "mine"}, {"id": "c", "repo": "me/c"}],
+                          "removed": ["a"], "other": 1});
+        let ids = |user: &serde_json::Value| -> String {
+            merge_library(&shipped, user)
+                .into_iter()
+                .map(|a| a.id)
+                .collect()
+        };
+        assert_eq!(ids(&user), "bc");
+        assert_eq!(ids(&json!({})), "ab");
+        // Moved to My Apps: back to the Library. Shipped: marked removed.
+        let once = without(user, &shipped, "b");
+        assert_eq!(
+            (ids(&once), &once["removed"]),
+            ("bc".to_owned(), &json!(["a"]))
+        );
+        let twice = without(once, &shipped, "b");
+        assert_eq!(
+            (ids(&twice), &twice["removed"]),
+            ("c".to_owned(), &json!(["a", "b"]))
+        );
+        assert_eq!(twice["other"], 1);
+    }
 }

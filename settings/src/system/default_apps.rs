@@ -438,7 +438,7 @@ pub(crate) fn xdg_mime_query(mime: &str) -> String {
 }
 
 /// Every MIME type in the default-apps families and its resolved handler.
-/// Used by the `WIN11_SETTINGS_MIME` diagnostic.
+/// Used by the `REEFORA_SETTINGS_MIME` diagnostic.
 pub fn mime_report() -> Vec<(String, String)> {
     MIME_GROUPS
         .iter()

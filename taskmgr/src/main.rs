@@ -1,4 +1,5 @@
 mod desktop;
+mod glass;
 mod model;
 mod pages;
 mod process;
@@ -135,7 +136,7 @@ struct App {
 impl App {
     fn new(page: &str) -> Result<Self, String> {
         let mut cfg = load(&cfg_path(), json!({}))?;
-        let defaults = json!({"start_page":"processes","interval":"Normal","group_by_type":true,"notify_memory":true,"notify_at":90,"colors":"colorful","cpu_graph":"overall","hidden_columns":[],"glass":"harbor"});
+        let defaults = json!({"start_page":"processes","interval":"Normal","group_by_type":true,"notify_memory":true,"notify_at":90,"colors":"colorful","cpu_graph":"overall","hidden_columns":[],"glass":"global"});
         for (k, v) in defaults.as_object().unwrap() {
             if cfg[k].is_null() {
                 cfg[k] = v.clone()
@@ -145,17 +146,9 @@ impl App {
         if !h["apps"].is_object() {
             return Err("Invalid history. File left untouched.".into());
         }
-        let glass = read(config().join("harbor/glass-taskmgr"));
-        if !glass.is_empty() {
-            cfg["glass"] = json!(if glass.contains("PLANNER") {
-                "planner".into()
-            } else {
-                glass
-                    .lines()
-                    .find_map(|s| s.strip_prefix("effect="))
-                    .unwrap_or("harbor")
-                    .to_ascii_lowercase()
-            });
+        let own = read(glass::path());
+        if !own.is_empty() {
+            cfg["glass"] = json!(glass::choice(&own));
         }
         let news = launch(&mut cfg, epoch());
         let start = if page.is_empty() {
@@ -497,6 +490,9 @@ use std::{
     rc::Rc,
 };
 mod controls;
+#[path = "../../shared/update.rs"]
+mod update;
+mod update_prompt;
 mod performance;
 fn releases() -> Value {
     let mut r: Value = serde_json::from_str(include_str!("../releases.json")).unwrap();
@@ -876,6 +872,22 @@ impl View {
             }
         });
         let w = Rc::downgrade(&v);
+        glass::watch(move || {
+            if let Some(v) = w.upgrade() {
+                let now = glass::choice(&read(glass::path()));
+                let changed = {
+                    let mut s = v.state.borrow_mut();
+                    let changed = t(&s.cfg["glass"]) != now;
+                    s.cfg["glass"] = json!(now);
+                    style(&v.css, &s.cfg);
+                    changed && PAGES[s.page].0 == "settings"
+                };
+                if changed {
+                    v.layout()
+                }
+            }
+        });
+        let w = Rc::downgrade(&v);
         app.connect_shutdown(move |_| {
             if let Some(v) = w.upgrade() {
                 let s = v.state.borrow();
@@ -932,6 +944,9 @@ impl View {
         self.win.present();
         if self.state.borrow().news {
             self.news()
+        }
+        if !dry() || env::var_os("REEFORA_UPDATE_FROM").is_some() {
+            self.check_updates(false)
         }
         let w = Rc::downgrade(self);
         glib::timeout_add_local(Duration::from_millis(100), move || {

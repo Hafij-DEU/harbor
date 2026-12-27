@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/win11-settings.svg" width="88" alt="Harbor Settings icon">
+<img src="assets/reefora-settings.svg" width="88" alt="Reefora Settings icon">
 
 # Reefora Settings
 
@@ -29,7 +29,7 @@ Every control is edited inside the app; it never opens GNOME Settings.
 The same binary, the same pages and the same package. **Windows 11** is the
 default; **Windows 10** changes only the presentation:
 
-- the Windows 10 home screen: an account card with Windows Update, App Hub
+- the Windows 10 home screen: an account card with Windows Update, Reefora Hub
   and Storage shortcuts, a centred “Find a setting” box, **Quick settings**
   (Wi-Fi, Bluetooth, Night light, Do not disturb, Mute and Dark mode toggles
   plus Volume and Brightness sliders), then **All settings**: one card per
@@ -56,23 +56,23 @@ Both designs have a **Win 10 | Win 11** switch and a light/dark button at
 the top right of the title bar. The Windows 11 System page has the same Quick
 settings, and its Desktop & windows page ends with the Fusion Desk groups.
 
-Switch in **Personalisation → Interface**, or force it for one run:
+Switch in **Personalisation → Interface**, or from a launcher:
 
 ```bash
-win11-settings --ui win10
-# or
-WIN11_SETTINGS_UI=win10 win11-settings
+reefora-settings --ui win10
 ```
 
-The choice is saved in `~/.config/win11-settings/ui`, so the next launch opens
-straight into it. Both designs edit exactly the same settings.
+The choice is saved in `~/.config/reefora-settings/ui`, so the next launch opens
+straight into it. Both designs edit exactly the same settings, and switching
+keeps the open page and the search. Only one Settings window runs at a time: a
+second launch switches the open window instead (`src/instance.rs`).
 
 ![Windows 10 home](assets/home-win10.png)
 
 App management is built in: **My Apps · Updates · Library · All Apps**. The
 inventory, uninstalls, cleaner and disk bar work on their own
 (dpkg/snap/flatpak). Only the GitHub catalogue tabs need
-[App Hub](#application-catalogue-optional-app-hub), and they hide without it.
+[Reefora Hub](#application-catalogue-optional-app-hub), and they hide without it.
 
 ## Contents
 
@@ -104,7 +104,7 @@ inventory, uninstalls, cleaner and disk bar work on their own
 | Privacy & security | Screen lock, lock-screen notifications, location, camera, microphone, file history, temp cleanup, problem reporting — all live |
 | Time & language | Timezone (browsable searchable list applied via `pkexec timedatectl`, with success feedback), automatic internet time, language picker (`localectl` + `locale-gen`), live local clock, 24-hour clock, top-bar date/weekday/seconds |
 | Compatibility | Wine, Waydroid and Steam detection with one-click “Install” through PolicyKit apt when missing |
-| Software updates | apt, snap and Flatpak app updates checked once at start (the same list App Hub shows), install all of them with one PolicyKit prompt (including Ubuntu’s phased rollouts), refresh package lists, automatic security updates switch (unattended-upgrades), restart-required banner |
+| Software updates | apt, snap and Flatpak app updates checked once at start (the same list Reefora Hub shows), install all of them with one PolicyKit prompt (including Ubuntu’s phased rollouts), refresh package lists, automatic security updates switch (unattended-upgrades), restart-required banner |
 | Search | Live filtering across every page with <kbd>Ctrl</kbd>+<kbd>F</kbd> |
 
 
@@ -121,8 +121,8 @@ every place they apply:
 
 Every scope has the same options: effect (Off, Soft, Strong), material
 (clear glass or gloss), style (Clear, Frosted, Gel, Tinted, Smoke, Halo,
-Glow), opacity, rim highlight, corner glare, soft shadow and light that
-follows the pointer. **Glow** is smoked glass with coloured light shining
+Glow), opacity, rim highlight, corner glare, soft shadow (not for Settings, which is
+drawn flat) and light that follows the pointer. **Glow** is smoked glass with coloured light shining
 through it. Below 100 % opacity the window shows the desktop through it,
 blurred, while Fusion Desk 46 or later runs with **Blur behind Harbor apps**
 on. Without that blur GNOME cannot blur behind app windows, so the window
@@ -139,30 +139,35 @@ as `effect=STRONG` lines. Files and Task Manager also have a quick
 
 ## Install
 
-Download `win11-settings_<version>_amd64.deb` from
+Download `reefora-settings_<version>_amd64.deb` from
 [Releases](https://github.com/Hafij-DEU/harbor/releases?q=settings-v&expanded=true):
 
 ```bash
-sudo apt install ./win11-settings_*_amd64.deb
-win11-settings
+sudo apt install ./reefora-settings_*_amd64.deb
+reefora-settings
 ```
 
 The package installs under `/usr/local`, so it never replaces Ubuntu's own
-Settings app. Remove it with `sudo apt remove win11-settings`.
+Settings app. Remove it with `sudo apt remove reefora-settings`.
+
+Up to 0.5.72 the package and the command were called `win11-settings`.
+Installing `reefora-settings` replaces that package and keeps every setting:
+they move to `~/.config/reefora-settings`, with a link at the old place. The
+old command still works.
 
 <details>
 <summary>Install by hand or build the package</summary>
 
 ```sh
-sudo install -Dm755 target/release/win11-settings /usr/local/bin/win11-settings
-sudo install -Dm644 win11-settings.desktop /usr/local/share/applications/win11-settings.desktop
-sudo install -Dm644 assets/win11-settings.svg \
-  /usr/local/share/icons/hicolor/scalable/apps/win11-settings.svg
+sudo install -Dm755 target/release/reefora-settings /usr/local/bin/reefora-settings
+sudo install -Dm644 reefora-settings.desktop /usr/local/share/applications/reefora-settings.desktop
+sudo install -Dm644 assets/reefora-settings.svg \
+  /usr/local/share/icons/hicolor/scalable/apps/reefora-settings.svg
 ```
 
 ```sh
-./packaging/build-deb.sh
-sudo apt install ./dist/win11-settings_*_amd64.deb
+./packaging/build-deb.sh             # or: --nightly
+sudo apt install ./dist/reefora-settings_*_amd64.deb
 ```
 
 </details>
@@ -171,14 +176,20 @@ sudo apt install ./dist/win11-settings_*_amd64.deb
 
 ```sh
 cargo build --release
-./target/release/win11-settings
+./target/release/reefora-settings
 ```
 
 Dependencies are ordinary desktop tools that ship with Ubuntu. Missing helpers
 degrade gracefully (for example, `wpctl` is used when `pactl` is absent and
 brightness reports “unavailable” without a backlight).
 
-## Application catalogue (optional, App Hub)
+The app is Rust throughout; only Face Unlock (`packaging/harbor-face`) is a
+Python program, because it uses OpenCV. System work outside the window is the
+app itself, started as `reefora-settings --helper AREA` (`src/native/mod.rs`
+lists the areas) and through `pkexec` for administrator work. Those root areas
+accept only their own fixed operations.
+
+## Application catalogue (optional, Reefora Hub)
 
 The **My Apps** tab shows only the base catalogue (your own projects) plus
 anything you added with `app-hub add --mine` — third-party Library apps from
@@ -189,7 +200,7 @@ truth for the catalogue, downloads and the PolicyKit helper:
 
 - `app-hub list` is parsed for versions and statuses,
 - `app-hub install/update/remove/open` are run for individual actions,
-- `app-hub update-all --apps-only --yes` updates every App Hub application,
+- `app-hub update-all --apps-only --yes` updates every Reefora Hub application,
 - `/usr/lib/app-hub/catalog.json` supplies names and summaries.
 
 The **Library** tab shows every GitHub project that publishes .deb releases,
@@ -199,7 +210,7 @@ grouped by owner (the shipped defaults plus the projects you added with
 the same job system as My Apps. “Remove” only drops the Library entry — it
 never uninstalls the application.
 
-Without App Hub, the catalogue tabs hide themselves; **All Apps**, the Ubuntu
+Without Reefora Hub, the catalogue tabs hide themselves; **All Apps**, the Ubuntu
 side of **Updates**, the cleaner and everything else keep working.
 Ubuntu package updates are handled separately by the Software updates page
 (`apt-get update` / `apt-get upgrade` through `pkexec`), so app and system
@@ -208,7 +219,7 @@ updates stay clearly separated.
 <details>
 <summary><b>All Apps inventory and uninstall</b></summary>
 
-The **All installed applications** inventory is standalone (no App Hub): it
+The **All installed applications** inventory is standalone (no Reefora Hub): it
 scans the package managers’ own caches — `dpkg`/`apt` (with `dpkg-query -S`
 mapping launchers to packages), `snap list` and `flatpak list` (system and
 user installations) — in one Python pass. Real icons, `version · source ·
@@ -243,8 +254,8 @@ the command exits.
 
 **Free Up Space** — the System page shows a slim disk bar under the profile
 ("Ubuntu: X GB free of Y GB", a used-space meter that turns amber/red when
-the disk fills up) with a **Free Up Space** button, like App Hub's bottom
-bar. It opens a standalone cleaner (no App Hub required): downloaded package
+the disk fills up) with a **Free Up Space** button, like Reefora Hub's bottom
+bar. It opens a standalone cleaner (no Reefora Hub required): downloaded package
 files (`apt clean`), unused dependencies (`apt autoremove`), leftover `/etc`
 configs from removed packages (purged), old snap revisions, unused Flatpak
 runtimes, and app data left behind in `~/.var/app` and `~/snap` by removed
@@ -268,26 +279,26 @@ falls back to `pkexec systemctl reboot` and then
 
 | Variable | Purpose |
 | --- | --- |
-| `WIN11_SETTINGS_UI=win11\|win10` | Start with that interface (does not change the saved choice) |
-| `WIN11_SETTINGS_UPDATES=1` | Print every pending apt, snap and Flatpak update and exit |
-| `WIN11_SETTINGS_HOME_LINKS=0\|1` | Hide or show the page links on the Windows 10 home cards for one run |
-| `WIN11_SETTINGS_PHOTO=<file>` | Use this picture as the account picture for one run |
-| `WIN11_SETTINGS_GLASS=off\|glossy\|liquid\|key=value,…` | Paint with this glass for one run, e.g. `style=GLOW,opacity=60` |
-| `WIN11_SETTINGS_FAKE_JOB=apt\|apt-done\|hub\|hub-error` | Screenshot runs only: show the job panel with a sample log |
-| `WIN11_SETTINGS_MODE=dark\|light` | Force a mode instead of following Ubuntu |
-| `WIN11_SETTINGS_VIEW=<page>` | Open a page at start (e.g. `apps`, `display`, `privacy`) |
-| `WIN11_SETTINGS_APPS_TAB=myapps\|updates\|library\|allapps` | Open a specific Apps-page tab |
-| `WIN11_SETTINGS_SCREENSHOT=/path.png` | Render one frame, save a PNG and exit |
-| `WIN11_SETTINGS_PROBE=1` | Time one system probe without opening a window |
-| `WIN11_SETTINGS_STARTUP=1` | Report whether the startup snapshot was used and when the first frame appeared |
-| `WIN11_SETTINGS_NOCACHE=1` | Ignore the startup snapshot (cold-start testing) |
-| `WIN11_SETTINGS_MIME=1` | Print how every default-application type resolves |
-| `WIN11_SETTINGS_FAVORITES=1` | Print the install recipes saved in App Hub's Favorites |
+| `REEFORA_SETTINGS_UI=win11\|win10` | Start with that interface (does not change the saved choice) |
+| `REEFORA_SETTINGS_UPDATES=1` | Print every pending apt, snap and Flatpak update and exit |
+| `REEFORA_SETTINGS_HOME_LINKS=0\|1` | Hide or show the page links on the Windows 10 home cards for one run |
+| `REEFORA_SETTINGS_PHOTO=<file>` | Use this picture as the account picture for one run |
+| `REEFORA_SETTINGS_GLASS=off\|glossy\|liquid\|key=value,…` | Paint with this glass for one run, e.g. `style=GLOW,opacity=60` |
+| `REEFORA_SETTINGS_FAKE_JOB=apt\|apt-done\|hub\|hub-error` | Screenshot runs only: show the job panel with a sample log |
+| `REEFORA_SETTINGS_MODE=dark\|light` | Force a mode instead of following Ubuntu |
+| `REEFORA_SETTINGS_VIEW=<page>` | Open a page at start (e.g. `apps`, `display`, `privacy`) |
+| `REEFORA_SETTINGS_APPS_TAB=myapps\|updates\|library\|allapps` | Open a specific Apps-page tab |
+| `REEFORA_SETTINGS_SCREENSHOT=/path.png` | Render one frame, save a PNG and exit |
+| `REEFORA_SETTINGS_PROBE=1` | Time one system probe without opening a window |
+| `REEFORA_SETTINGS_STARTUP=1` | Report whether the startup snapshot was used and when the first frame appeared |
+| `REEFORA_SETTINGS_NOCACHE=1` | Ignore the startup snapshot (cold-start testing) |
+| `REEFORA_SETTINGS_MIME=1` | Print how every default-application type resolves |
+| `REEFORA_SETTINGS_FAVORITES=1` | Print the install recipes saved in Reefora Hub's Favorites |
 
 ## Performance
 
 The first frame already shows real storage, hardware and network values:
-every probe writes a snapshot to `~/.cache/win11-settings/info.json`, and the
+every probe writes a snapshot to `~/.cache/reefora-settings/info.json`, and the
 next launch paints it while the live probe runs.
 
 <details>

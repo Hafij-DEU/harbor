@@ -1,4 +1,4 @@
-"""Harbor Files: the Settings window.
+"""Reefora Files: the Settings window.
 
 Open it with the gear in the header, Ctrl+comma, "… > Settings" or File >
 Options in the ribbon. Every row writes fc.Settings through
@@ -28,9 +28,9 @@ APPEARANCE_CHOICES = (
      (("win11", "Windows 11"), ("system", "System"))),
     ("theme", "Theme", "Light or dark for Harbor only; Follow system uses GNOME's setting",
      (("follow", "Follow system"), ("light", "Light"), ("dark", "Dark"))),
-    ("glass", "Glass effect", "Style, opacity, rim and glare: Harbor Settings > Personalisation",
+    ("glass", "Glass effect", "Style, opacity, rim and glare: Reefora Settings > Personalisation",
      (("harbor", "Same as global"), ("off", "Off"), ("soft", "Soft"),
-      ("strong", "Strong"), ("planner", "Lumina Glass"), ("custom", "Custom (Harbor Settings)"))),
+      ("strong", "Strong"), ("planner", "Lumina Glass"), ("custom", "Custom (Reefora Settings)"))),
     ("icons", "Icons", "Modern uses Harbor's own icon set (glossy with Lumina Glass)",
      (("modern", "Modern"), ("glossy", "Glossy"), ("system", "System icon theme"))),
     ("folder_color", "Folder colour", "Every folder icon in the Modern set",
@@ -38,7 +38,7 @@ APPEARANCE_CHOICES = (
      + tuple((k, PALETTE_LABELS[k]) for k in fc.FOLDER_PALETTE) + (("custom", "Custom"),)),
 )
 STARTUP_CHOICES = (
-    ("open_to", "Open Harbor Files to", "What a new window shows first",
+    ("open_to", "Open Reefora Files to", "What a new window shows first",
      (("thispc", "This PC"), ("home", "Home"), ("last", "Last folder"))),
 )
 LAYOUT_CHOICES = (
@@ -219,7 +219,7 @@ class SettingsDialog(Adw.PreferencesDialog):
         p.add(g)
         w = Adw.PreferencesGroup(title="Welcome")
         row = Adw.ActionRow(title="Welcome tour and setup",
-                            subtitle="See what Harbor Files can do and pick your design again")
+                            subtitle="See what Reefora Files can do and pick your design again")
         btn = Gtk.Button(label="Open", valign=Gtk.Align.CENTER)
         btn.connect("clicked", self._open_welcome)
         row.add_suffix(btn)
@@ -312,7 +312,7 @@ class SettingsDialog(Adw.PreferencesDialog):
         p.add(g3)
         g4 = Adw.PreferencesGroup(
             title="USB cable",
-            description="A phone with Harbor Files opens this PC's shared folders through the "
+            description="A phone with Reefora Files opens this PC's shared folders through the "
                         "cable: no tethering, no Wi-Fi, no developer options. While connected, "
                         "the PC can't see the phone's own files over USB.")
         g4.add(self._combo("share_usb", "Share over USB cable",
@@ -355,7 +355,7 @@ class SettingsDialog(Adw.PreferencesDialog):
         g = Adw.PreferencesGroup(title="Default file manager",
                                  description="Folders opened from other apps use the default "
                                              "file manager. Nothing changes until you click.")
-        self.fm_row = Adw.ActionRow(title="Harbor Files", subtitle="Checking…")
+        self.fm_row = Adw.ActionRow(title="Reefora Files", subtitle="Checking…")
         self.fm_btn = Gtk.Button(label="Make default", valign=Gtk.Align.CENTER, sensitive=False)
         self.fm_btn.connect("clicked", self._fm_clicked)
         self.fm_row.add_suffix(self.fm_btn)
@@ -364,7 +364,7 @@ class SettingsDialog(Adw.PreferencesDialog):
 
     def _build_about(self):
         p = self._page("about", "About", "help-about-symbolic")
-        g = Adw.PreferencesGroup(title="Harbor Files")
+        g = Adw.PreferencesGroup(title="Reefora Files")
         for title, sub in (("Version", VERSION), ("Licence", "MIT"), ("Author", AUTHOR)):
             r = Adw.ActionRow(title=title, subtitle=sub, subtitle_selectable=True)
             r.add_css_class("property")
@@ -516,7 +516,7 @@ class SettingsDialog(Adw.PreferencesDialog):
         self._fm_state = state
         current = (out or "").strip().splitlines()[0] if (ok and (out or "").strip()) else ""
         if state == "harbor":
-            self.fm_row.set_subtitle("Harbor Files is the default (%s)" % current)
+            self.fm_row.set_subtitle("Reefora Files is the default (%s)" % current)
             self.fm_btn.set_label("Restore Nautilus")
         else:
             self.fm_row.set_subtitle("Current default: %s" % (current or "not set"))

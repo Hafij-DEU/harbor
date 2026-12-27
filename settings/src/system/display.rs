@@ -5,217 +5,210 @@ use std::process::Command;
 
 use super::*;
 
-/// Talks to the compositor's DisplayConfig API, which is what GNOME Settings
-/// itself uses. On Wayland `xrandr` cannot change anything, so this is the only
-/// way to make resolution, refresh rate and scale actually apply.
-pub(crate) const MUTTER_SCRIPT: &str = r#"
-import json, os, re, sys
-from gi.repository import Gio, GLib
+/// Mutter's DisplayConfig D-Bus API, which is what GNOME Settings itself uses.
+/// On Wayland `xrandr` cannot change anything, so this is the only way to make
+/// resolution, refresh rate and scale actually apply.
+mod mutter {
+    use std::collections::HashMap;
+    use zbus::zvariant::{OwnedValue, Value};
 
-DEST = "org.gnome.Mutter.DisplayConfig"
-PATH = "/org/gnome/Mutter/DisplayConfig"
-IFACE = "org.gnome.Mutter.DisplayConfig"
-BUS = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    pub type Props = HashMap<String, OwnedValue>;
+    /// connector, vendor, product, serial
+    pub type Spec = (String, String, String, String);
+    /// id, width, height, rate, preferred scale, scales, properties
+    pub type Mode = (String, i32, i32, f64, f64, Vec<f64>, Props);
+    pub type Monitor = (Spec, Vec<Mode>, Props);
+    /// x, y, scale, transform, primary, monitors, properties
+    pub type Logical = (i32, i32, f64, u32, bool, Vec<Spec>, Props);
+    pub type State = (u32, Vec<Monitor>, Vec<Logical>, Props);
 
+    type NewMonitor<'a> = (&'a str, &'a str, HashMap<&'a str, Value<'a>>);
+    type NewLogical<'a> = (i32, i32, f64, u32, bool, Vec<NewMonitor<'a>>);
 
-def state():
-    return BUS.call_sync(DEST, PATH, IFACE, "GetCurrentState", None, None,
-                         Gio.DBusCallFlags.NONE, -1, None).unpack()
+    /// How `ApplyMonitorsConfig` applies a layout.
+    #[derive(Clone, Copy)]
+    pub enum Method {
+        /// Only check it.
+        #[cfg_attr(not(test), allow(dead_code))]
+        Verify = 0,
+        /// Use it and keep it for the next login.
+        Keep = 2,
+    }
 
-
-def xml_mode(connector):
-    """Fallback current mode for compositors without the is-current flag."""
-    try:
-        text = open(os.path.expanduser("~/.config/monitors.xml")).read()
-    except OSError:
-        return None
-    for block in text.split("<monitor>")[1:]:
-        if "<connector>" + connector + "</connector>" not in block:
-            continue
-        def tag(name, block=block):
-            m = re.search("<" + name + ">([0-9.]+)</" + name + ">", block)
-            return float(m.group(1)) if m else None
-        w, h, r = tag("width"), tag("height"), tag("rate")
-        if w and h and r:
-            return (int(w), int(h), r)
-    return None
-
-
-def describe(st):
-    _serial, monitors, logical, _props = st
-    scale_of = {}
-    for (_x, _y, scale, _t, _p, mons, _mp) in logical:
-        for (conn, _v, _p, _s) in mons:
-            scale_of[conn] = scale
-    out = []
-    for (spec, modes, _mp) in monitors:
-        conn = spec[0]
-        fallback = xml_mode(conn)
-        current = None
-        for (mid, _w, _h, _r, _ps, _scales, mp) in modes:
-            if mp.get("is-current"):
-                current = mid
-        if current is None and fallback is not None:
-            for (mid, w, h, r, _ps, _scales, _mp) in modes:
-                if (w, h) == fallback[:2] and abs(r - fallback[2]) < 0.1:
-                    current = mid
-                    break
-        entries = []
-        for (mid, w, h, rate, _ps, scales, _mp) in modes:
-            entries.append({
-                "id": mid, "width": w, "height": h, "rate": round(rate, 3),
-                "scales": [round(sc, 3) for sc in scales],
-                "current": mid == current,
+    fn call<B, R>(method: &str, body: &B) -> Result<R, String>
+    where
+        B: serde::Serialize + zbus::zvariant::DynamicType,
+        R: serde::de::DeserializeOwned + zbus::zvariant::Type,
+    {
+        const NAME: &str = "org.gnome.Mutter.DisplayConfig";
+        zbus::blocking::Connection::session()
+            .and_then(|bus| {
+                let path = "/org/gnome/Mutter/DisplayConfig";
+                let reply = bus.call_method(Some(NAME), path, Some(NAME), method, body)?;
+                reply.body().deserialize()
             })
-        entries.sort(key=lambda m: (m["width"] * m["height"], m["rate"]), reverse=True)
-        out.append({
-            "connector": conn,
-            "scale": scale_of.get(conn, 1.0),
-            "current": current or "",
-            "modes": entries,
-        })
-    return out
-
-
-def main():
-    if len(sys.argv) < 2:
-        print(json.dumps({"error": "no command"}))
-        return
-    cmd = sys.argv[1]
-    try:
-        st = state()
-    except Exception as exc:  # noqa: BLE001 - surface the reason to the caller
-        print(json.dumps({"error": str(exc)}))
-        return
-    if cmd == "list":
-        print(json.dumps({"monitors": describe(st)}, separators=(",", ":")))
-        return
-    if cmd == "set":
-        if len(sys.argv) < 4:
-            print(json.dumps({"error": "usage"}))
-            return
-        connector, mode_id = sys.argv[2], sys.argv[3]
-        scale = float(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] else None
-        serial, monitors, logical, props = st
-        current = {}
-        for (spec, modes, _mp) in monitors:
-            for (mid, _w, _h, _r, _ps, _scales, mp) in modes:
-                if mp.get("is-current"):
-                    current[spec[0]] = mid
-        wanted = None
-        for (spec, modes, _mp) in monitors:
-            if spec[0] != connector:
-                continue
-            for (mid, _w, _h, _r, _ps, scales, _mp) in modes:
-                if mid == mode_id:
-                    wanted = (mid, [round(sc, 3) for sc in scales])
-        if wanted is None:
-            print(json.dumps({"error": "unknown mode"}))
-            return
-        if scale is not None and wanted[1] and round(scale, 3) not in wanted[1]:
-            print(json.dumps({"error": "unsupported scale"}))
-            return
-        new_logical = []
-        for (x, y, cur_scale, transform, primary, mons, _mp) in logical:
-            new_mons = []
-            for (conn, _v, _p, _s) in mons:
-                new_mons.append((conn, wanted[0] if conn == connector else current.get(conn, ""), {}))
-            new_scale = scale if (scale is not None and any(c == connector for (c, _v, _p, _s) in mons)) else cur_scale
-            new_logical.append((x, y, new_scale, transform, primary, new_mons))
-        gprops = {}
-        if "layout-mode" in props:
-            gprops["layout-mode"] = GLib.Variant("u", props["layout-mode"])
-        BUS.call_sync(DEST, PATH, IFACE, "ApplyMonitorsConfig",
-                      GLib.Variant("(uua(iiduba(ssa{sv}))a{sv})", (serial, 2, new_logical, gprops)),
-                      None, Gio.DBusCallFlags.NONE, -1, None)
-        print(json.dumps({"ok": True}))
-        return
-    print(json.dumps({"error": "unknown command"}))
-
-
-main()
-"#;
-
-pub(crate) fn mutter_python(args: &[&str]) -> Option<String> {
-    if !command_exists("python3") {
-        return None;
+            .map_err(|e| e.to_string())
     }
-    let out = Command::new("python3")
-        .arg("-c")
-        .arg(MUTTER_SCRIPT)
-        .args(args)
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
+
+    pub fn state() -> Result<State, String> {
+        call("GetCurrentState", &())
     }
-    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+
+    pub fn is_current(mode: &Mode) -> bool {
+        mode.6
+            .get("is-current")
+            .is_some_and(|v| matches!(**v, Value::Bool(true)))
+    }
+
+    /// Two scales that are the same to three decimals (the page shows them so).
+    fn same_scale(a: f64, b: f64) -> bool {
+        (a - b).abs() < 0.002
+    }
+
+    pub fn apply(
+        state: &State,
+        connector: &str,
+        mode_id: &str,
+        scale: f64,
+        method: Method,
+    ) -> Result<(), String> {
+        let (serial, monitors, logical, props) = state;
+        let mode = monitors
+            .iter()
+            .filter(|m| m.0 .0 == connector)
+            .flat_map(|m| &m.1)
+            .find(|m| m.0 == mode_id)
+            .ok_or("unknown mode")?;
+        // Mutter wants its own exact value back.
+        let scale = match mode.5.iter().find(|s| same_scale(**s, scale)) {
+            Some(exact) => *exact,
+            None if mode.5.is_empty() => scale,
+            None => return Err("unsupported scale".to_owned()),
+        };
+        let current = |name: &str| {
+            monitors
+                .iter()
+                .filter(|m| m.0 .0 == name)
+                .flat_map(|m| &m.1)
+                .find(|m| is_current(m))
+                .map_or("", |m| m.0.as_str())
+        };
+        let layout: Vec<NewLogical> = logical
+            .iter()
+            .map(|(x, y, old, transform, primary, specs, _)| {
+                let changed = specs.iter().any(|s| s.0 == connector);
+                let monitors = specs
+                    .iter()
+                    .map(|s| {
+                        let id = if s.0 == connector {
+                            mode_id
+                        } else {
+                            current(&s.0)
+                        };
+                        (s.0.as_str(), id, HashMap::new())
+                    })
+                    .collect();
+                let scale = if changed { scale } else { *old };
+                (*x, *y, scale, *transform, *primary, monitors)
+            })
+            .collect();
+        let mut options: HashMap<&str, Value> = HashMap::new();
+        if let Some(v) = props.get("layout-mode") {
+            if let Value::U32(mode) = **v {
+                options.insert("layout-mode", Value::U32(mode));
+            }
+        }
+        call(
+            "ApplyMonitorsConfig",
+            &(*serial, method as u32, layout, options),
+        )
+    }
+
+    #[cfg(test)]
+    mod tests {
+        /// Needs a running GNOME session: checks the current layout, changes nothing.
+        #[test]
+        #[ignore]
+        fn mutter_accepts_the_current_layout() {
+            let state = super::state().unwrap();
+            let logical = &state.2[0];
+            let connector = &logical.5[0].0;
+            let monitor = state.1.iter().find(|m| &m.0 .0 == connector).unwrap();
+            let mode = monitor.1.iter().find(|m| super::is_current(m)).unwrap();
+            let verify = super::Method::Verify;
+            super::apply(&state, connector, &mode.0, logical.2, verify).unwrap();
+            assert!(super::apply(&state, connector, "no-such-mode", 1.0, verify).is_err());
+            assert!(super::apply(&state, connector, &mode.0, 9.0, verify).is_err());
+        }
+    }
+}
+
+/// The mode `~/.config/monitors.xml` has for a monitor: the fallback for
+/// compositors that do not say which one is in use.
+fn saved_mode(connector: &str) -> Option<(i32, i32, f64)> {
+    let text = crate::native::files::read(crate::native::files::expand("~/.config/monitors.xml"));
+    let wanted = format!("<connector>{connector}</connector>");
+    let block = text
+        .split("<monitor>")
+        .skip(1)
+        .find(|b| b.contains(&wanted))?;
+    let tag = |name: &str| -> Option<f64> {
+        let (_, rest) = block.split_once(&format!("<{name}>"))?;
+        rest.split_once("</")?.0.trim().parse().ok()
+    };
+    Some((tag("width")? as i32, tag("height")? as i32, tag("rate")?))
 }
 
 /// Read the compositor's real mode list; falls back to parsing `xrandr` when
 /// the DisplayConfig service is unavailable (X11 without Mutter).
 pub(crate) fn display_monitors() -> Vec<DisplayMonitor> {
-    if let Some(raw) = mutter_python(&["list"]) {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) {
-            let mut monitors = Vec::new();
-            for mon in value
-                .get("monitors")
-                .and_then(|m| m.as_array())
-                .map(|a| a.as_slice())
-                .unwrap_or(&[])
-            {
-                let connector = mon
-                    .get("connector")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or_default()
-                    .to_owned();
-                if connector.is_empty() {
-                    continue;
-                }
-                let mut modes = Vec::new();
-                for m in mon
-                    .get("modes")
-                    .and_then(|v| v.as_array())
-                    .map(|a| a.as_slice())
-                    .unwrap_or(&[])
-                {
-                    modes.push(DisplayMode {
-                        id: m
-                            .get("id")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or_default()
-                            .to_owned(),
-                        width: m.get("width").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
-                        height: m.get("height").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
-                        rate: m.get("rate").and_then(|v| v.as_f64()).unwrap_or(60.0) as f32,
-                        scales: m
-                            .get("scales")
-                            .and_then(|v| v.as_array())
-                            .map(|a| {
-                                a.iter()
-                                    .filter_map(|s| s.as_f64())
-                                    .map(|s| s as f32)
-                                    .collect()
-                            })
-                            .unwrap_or_default(),
-                        current: m.get("current").and_then(|v| v.as_bool()).unwrap_or(false),
-                    });
-                }
-                if modes.is_empty() {
-                    continue;
-                }
-                monitors.push(DisplayMonitor {
-                    connector,
-                    scale: mon.get("scale").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32,
-                    modes,
-                });
+    let round = |v: f64| ((v * 1000.0).round() / 1000.0) as f32;
+    let Ok((_, monitors, logical, _)) = mutter::state() else {
+        return display_monitors_xrandr();
+    };
+    let found: Vec<DisplayMonitor> = monitors
+        .iter()
+        .filter(|(_, modes, _)| !modes.is_empty())
+        .map(|(spec, modes, _)| {
+            let connector = &spec.0;
+            let current = modes.iter().find(|m| mutter::is_current(m)).or_else(|| {
+                let (w, h, rate) = saved_mode(connector)?;
+                modes
+                    .iter()
+                    .find(|m| (m.1, m.2) == (w, h) && (m.3 - rate).abs() < 0.1)
+            });
+            let mut list: Vec<DisplayMode> = modes
+                .iter()
+                .map(|m| DisplayMode {
+                    id: m.0.clone(),
+                    width: m.1.max(0) as u32,
+                    height: m.2.max(0) as u32,
+                    rate: round(m.3),
+                    scales: m.5.iter().map(|s| round(*s)).collect(),
+                    current: current.is_some_and(|c| c.0 == m.0),
+                })
+                .collect();
+            // Largest and fastest first.
+            list.sort_by(|a, b| {
+                (b.width * b.height)
+                    .cmp(&(a.width * a.height))
+                    .then(b.rate.total_cmp(&a.rate))
+            });
+            DisplayMonitor {
+                connector: connector.clone(),
+                scale: logical
+                    .iter()
+                    .find(|l| l.5.iter().any(|s| &s.0 == connector))
+                    .map_or(1.0, |l| l.2 as f32),
+                modes: list,
             }
-            if !monitors.is_empty() {
-                return monitors;
-            }
-        }
+        })
+        .collect();
+    if found.is_empty() {
+        display_monitors_xrandr()
+    } else {
+        found
     }
-    display_monitors_xrandr()
 }
 
 pub(crate) fn display_monitors_xrandr() -> Vec<DisplayMonitor> {
@@ -280,23 +273,15 @@ pub(crate) fn display_mode(monitors: &[DisplayMonitor]) -> (String, String) {
 
 /// Apply a mode (and optionally a fractional scale) through the compositor.
 pub fn set_display_mode(connector: &str, mode_id: &str, scale: f32) -> Result<(), String> {
-    let scale = format!("{scale}");
-    match mutter_python(&["set", connector, mode_id, &scale]) {
-        Some(raw) => {
-            let value: serde_json::Value =
-                serde_json::from_str(&raw).map_err(|e| format!("unexpected reply: {e}"))?;
-            if value.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) {
-                Ok(())
-            } else {
-                Err(value
-                    .get("error")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("the display server refused the change")
-                    .to_owned())
-            }
-        }
-        None => Err("display settings need python3-gi and a running desktop session".to_owned()),
-    }
+    let state = mutter::state()
+        .map_err(|_| "display settings need a running GNOME desktop session".to_owned())?;
+    mutter::apply(
+        &state,
+        connector,
+        mode_id,
+        scale.into(),
+        mutter::Method::Keep,
+    )
 }
 
 pub(crate) fn text_scale() -> String {

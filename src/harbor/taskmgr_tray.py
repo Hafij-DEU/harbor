@@ -1,4 +1,4 @@
-"""System tray (AppIndicator) helper for Harbor Task Manager (runs in a tiny GTK 3 process)."""
+"""System tray (AppIndicator) helper for Reefora Tasks (runs in a tiny GTK 3 process)."""
 
 import os
 import signal

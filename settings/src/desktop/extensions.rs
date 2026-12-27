@@ -11,7 +11,7 @@ use crate::icons::Icon;
 use crate::theme::regular;
 use crate::widgets::{self, Right, ROW_PAD};
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Extension {
     pub uuid: String,
     pub name: String,
@@ -21,8 +21,6 @@ pub struct Extension {
     pub user: bool,
     pub has_prefs: bool,
     pub version: String,
-    pub path: String,
-    pub schema: String,
     /// Version on disk when it differs from the running one (update waits for a new login).
     pub pending: String,
 }
@@ -54,51 +52,6 @@ pub(crate) fn ext_action(app: &mut App, ctx: &Context, verb: &'static str, uuid:
         })
     });
 }
-
-pub(crate) const LIST_PY: &str = r#"
-import json
-from gi.repository import Gio, GLib
-bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-r = bus.call_sync('org.gnome.Shell.Extensions', '/org/gnome/Shell/Extensions',
-    'org.gnome.Shell.Extensions', 'ListExtensions', None, None, 0, 5000, None).unpack()[0]
-def ver(d):
-    v = d.get('version-name', d.get('version', ''))
-    if isinstance(v, float) and v.is_integer():
-        v = int(v)
-    return str(v)
-def disk(path):
-    try:
-        return ver(json.load(open(path + '/metadata.json')))
-    except Exception:
-        return ''
-s = Gio.Settings.new('org.gnome.shell')
-on = set(s.get_strv('enabled-extensions'))
-out = [dict(uuid=u, name=d.get('name', u), description=d.get('description', ''),
-    enabled=u in on, state=int(d.get('state', 0)), user=int(d.get('type', 2)) == 2,
-    has_prefs=bool(d.get('hasPrefs', False)), version=ver(d),
-    path=d.get('path', ''), schema=d.get('settings-schema', ''), disk=disk(d.get('path', '')))
-    for u, d in r.items()]
-print(json.dumps(dict(user_on=not s.get_boolean('disable-user-extensions'), list=out)))
-"#;
-
-pub(crate) const REMOTE_PY: &str = r#"
-import sys
-from gi.repository import Gio, GLib
-bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-r = bus.call_sync('org.gnome.Shell.Extensions', '/org/gnome/Shell/Extensions',
-    'org.gnome.Shell.Extensions', 'InstallRemoteExtension', GLib.Variant('(s)', (sys.argv[1],)),
-    None, 0, 600000, None).unpack()[0]
-print(r)
-"#;
-
-pub(crate) const SEARCH_PY: &str = r#"
-import json, sys, urllib.parse, urllib.request
-q = urllib.parse.urlencode({'search': sys.argv[1], 'shell_version': sys.argv[2], 'n_per_page': 20})
-req = urllib.request.Request('https://extensions.gnome.org/extension-query/?' + q, headers={'User-Agent': 'Settings'})
-d = json.load(urllib.request.urlopen(req, timeout=15))
-print(json.dumps([dict(uuid=e['uuid'], name=e['name'], description=e['description'].split('\n')[0][:160])
-    for e in d.get('extensions', [])]))
-"#;
 
 pub(crate) fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
     match Command::new(cmd).args(args).output() {
@@ -171,51 +124,11 @@ pub(crate) fn spawn(app: &mut App, ctx: &Context, job: impl FnOnce() -> Done + S
 pub(crate) fn refresh_extensions(app: &mut App, ctx: &Context) {
     app.desk.ext_loading = true;
     spawn(app, ctx, || {
-        let list = run("python3", &["-c", LIST_PY])
-            .ok()
-            .and_then(|out| serde_json::from_str::<serde_json::Value>(&out).ok());
-        let Some(v) = list else {
+        let Ok((user_on, mut exts)) = shell::list() else {
             return Done::Extensions(Vec::new());
         };
-        let mut exts: Vec<Extension> = v["list"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|e| Extension {
-                        uuid: e["uuid"].as_str().unwrap_or("").to_owned(),
-                        name: e["name"].as_str().unwrap_or("").to_owned(),
-                        description: e["description"]
-                            .as_str()
-                            .unwrap_or("")
-                            .lines()
-                            .next()
-                            .unwrap_or("")
-                            .to_owned(),
-                        enabled: e["enabled"].as_bool().unwrap_or(false),
-                        state: e["state"].as_i64().unwrap_or(0),
-                        user: e["user"].as_bool().unwrap_or(true),
-                        has_prefs: e["has_prefs"].as_bool().unwrap_or(false),
-                        version: e["version"].as_str().unwrap_or("").to_owned(),
-                        path: e["path"].as_str().unwrap_or("").to_owned(),
-                        schema: e["schema"].as_str().unwrap_or("").to_owned(),
-                        pending: {
-                            let (run, disk) = (
-                                e["version"].as_str().unwrap_or(""),
-                                e["disk"].as_str().unwrap_or(""),
-                            );
-                            if disk.is_empty() || disk == run {
-                                String::new()
-                            } else {
-                                disk.to_owned()
-                            }
-                        },
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
         exts.sort_by_key(|e| (!e.user, e.name.to_lowercase()));
         // The master switch rides along as a fake first entry.
-        let user_on = v["user_on"].as_bool().unwrap_or(true);
         exts.insert(
             0,
             Extension {
@@ -227,8 +140,6 @@ pub(crate) fn refresh_extensions(app: &mut App, ctx: &Context) {
                 user: true,
                 has_prefs: false,
                 version: String::new(),
-                path: String::new(),
-                schema: String::new(),
                 pending: String::new(),
             },
         );
@@ -447,25 +358,11 @@ pub fn extensions_page(app: &mut App, ui: &mut Ui) {
                     .map(|s| s.split('.').next().unwrap_or("").to_owned())
             })
             .unwrap_or_default();
-        spawn(app, &ctx, move || {
-            Done::Found(
-                run("python3", &["-c", SEARCH_PY, &q, &shell]).and_then(|out| {
-                    let v: Vec<serde_json::Value> =
-                        serde_json::from_str(&out).map_err(|e| e.to_string())?;
-                    Ok(v.iter()
-                        .map(|e| Found {
-                            uuid: e["uuid"].as_str().unwrap_or("").to_owned(),
-                            name: e["name"].as_str().unwrap_or("").to_owned(),
-                            description: e["description"].as_str().unwrap_or("").to_owned(),
-                        })
-                        .collect())
-                }),
-            )
-        });
+        spawn(app, &ctx, move || Done::Found(shell::search(&q, &shell)));
     }
     if let Some(uuid) = install {
         spawn(app, &ctx, move || {
-            Done::Message(match run("python3", &["-c", REMOTE_PY, &uuid]).as_deref() {
+            Done::Message(match shell::install(&uuid).as_deref() {
                 Ok("successful") => Ok("Extension installed".to_owned()),
                 Ok("cancelled") => Ok("Install cancelled".to_owned()),
                 Ok(other) => Err(format!("Not installed ({other})")),

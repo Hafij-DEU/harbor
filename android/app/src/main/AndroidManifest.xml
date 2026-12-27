@@ -46,7 +46,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- MeshDrop's "Open in Harbor Files": a paired device's folders at its local WebDAV address -->
+            <!-- Reefora Drop's "Open in Reefora Files": a paired device's folders at its local WebDAV address -->
             <intent-filter>
                 <action android:name="com.hafij.harborfiles.action.OPEN_DAV" />
                 <category android:name="android.intent.category.DEFAULT" />

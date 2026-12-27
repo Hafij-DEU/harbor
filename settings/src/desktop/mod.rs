@@ -8,6 +8,7 @@ mod catalog;
 mod extensions;
 mod fusion;
 mod gsettings;
+pub mod shell;
 mod startup;
 
 use std::sync::mpsc::{self, Receiver};

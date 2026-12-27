@@ -1,4 +1,4 @@
-"""Harbor Files: a Windows 11 File Explorer style file manager for GNOME."""
+"""Reefora Files: a Windows 11 File Explorer style file manager for GNOME."""
 
 import os
 import threading
@@ -994,7 +994,7 @@ class FilesWindow(HarborWindow):
             return False
         if loc.startswith("/"):
             if not os.path.lexists(loc):
-                self.notify_toast("Harbor Files can't find “%s”. Check the spelling and try "
+                self.notify_toast("Reefora Files can't find “%s”. Check the spelling and try "
                                   "again." % text.strip(), timeout=5)
                 return False
             if not os.path.isdir(loc):
@@ -1023,7 +1023,7 @@ class FilesWindow(HarborWindow):
     def open_file(self, gfile, content_type, app=None):
         name = gfile.get_basename() or gfile.get_uri()
         if is_executable_type(content_type):
-            self.notify_toast("“%s” is a program. Harbor Files doesn't run programs; "
+            self.notify_toast("“%s” is a program. Reefora Files doesn't run programs; "
                               "start it from a terminal if you trust it." % name, timeout=6)
             return False
         if app is None and content_type and \
@@ -1142,7 +1142,7 @@ class FilesWindow(HarborWindow):
         d = Adw.AlertDialog(
             heading="Phone PIN",
             body=("%s. " % error if error else "") +
-                 "Type the PIN shown on the phone under Harbor Files › Connect to stream “%s”." % name)
+                 "Type the PIN shown on the phone under Reefora Files › Connect to stream “%s”." % name)
         entry = Gtk.PasswordEntry(show_peek_icon=True, activates_default=True)
         d.set_extra_child(entry)
         d.add_response("cancel", "Cancel")
@@ -1847,7 +1847,7 @@ class FilesWindow(HarborWindow):
                               "then start again", timeout=6)
             return
         err = rs.usb_connect()
-        self.notify_toast(err or "Allow Harbor Files on the phone to open this PC", timeout=6)
+        self.notify_toast(err or "Allow Reefora Files on the phone to open this PC", timeout=6)
 
     def wifi_power_first(self, then):
         """Before a phone share: while Wi-Fi power saving is on, warn and offer
@@ -2177,14 +2177,14 @@ class FilesWindow(HarborWindow):
         elif kind == "copy":
             self.ops.transfer(paths, dest, move=False)
         elif kind == "meshdrop":
-            # same as MeshDrop's own "Send with MeshDrop" script
+            # same as Reefora Drop's own "Send with Reefora Drop" script
             import subprocess
             try:
                 subprocess.Popen([dest, "--send", *paths], start_new_session=True,
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL)
             except OSError as e:
-                self.notify_toast("Couldn't start MeshDrop: %s" % e.strerror)
+                self.notify_toast("Couldn't start Reefora Drop: %s" % e.strerror)
 
     def transfer_to(self, dest, move):
         tab, items = self._sel()
@@ -2685,7 +2685,7 @@ class FilesWindow(HarborWindow):
             if not getattr(self, "_exit_transfer_prompt", None):
                 dialog = Adw.AlertDialog(
                     heading="File transfers in progress",
-                    body="Closing Harbor Files will cancel the remaining work. Files that finished transferring will be kept.",
+                    body="Closing Reefora Files will cancel the remaining work. Files that finished transferring will be kept.",
                 )
                 self._exit_transfer_prompt = dialog
                 dialog.add_response("keep", "Keep Transferring")

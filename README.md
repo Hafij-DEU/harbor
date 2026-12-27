@@ -31,7 +31,7 @@ They follow your GNOME light/dark mode and accent colour, and they edit the real
 | :-: | --- | --- | --- | --- |
 | <img src="data/icons/io.github.hafij_deu.Harbor.Files.svg" width="40"> | **Reefora Files** | File manager with tabs, a ribbon or command bar, previews, folder colours, an icon for every file type, 7-Zip, network places and Share over Wi-Fi. | Rust · GTK 4 | [docs/files.md](docs/files.md) |
 | <img src="data/icons/io.github.hafij_deu.Harbor.TaskManager.svg" width="40"> | **Reefora Tasks** | Processes, live performance graphs, Memory Sweep, startup apps, services and memory tuning (zram, swap, zswap). | GTK 4 · Python + Rust | [docs/taskmgr.md](docs/taskmgr.md) |
-| <img src="settings/assets/win11-settings.svg" width="40"> | **Reefora Settings** | Settings app that edits the real system: display, sound, network, Bluetooth, apps, updates, desktop and GNOME extensions. | Rust · egui | [settings/README.md](settings/README.md) |
+| <img src="settings/assets/reefora-settings.svg" width="40"> | **Reefora Settings** | Settings app that edits the real system: display, sound, network, Bluetooth, apps, updates, desktop and GNOME extensions. | Rust · egui | [settings/README.md](settings/README.md) |
 | <img src="android/app/src/main/res/drawable-nodpi/ic_launcher_art.png" width="40"> | **Reefora Files for Android** | Phone file manager with a Recent feed, categories, an FTP server and a one-scan link to the PC. | Java · Android 10+ | [android/README.md](android/README.md) |
 
 Reefora Files is written in Rust since 0.7.0 and is published as a package. `src/harbor` holds the source of the earlier Python version (up to 0.6.4).
@@ -62,14 +62,14 @@ More pictures are in the [Files guide](docs/files.md#gallery) and the [Task Mana
 Download the packages you want from [Releases](https://github.com/Hafij-DEU/harbor/releases) and install them with apt:
 
 ```bash
-sudo apt install ./harbor-files_*_amd64.deb ./harbor-taskmgr_*_$(dpkg --print-architecture).deb ./win11-settings_*_amd64.deb
+sudo apt install ./harbor-files_*_amd64.deb ./harbor-taskmgr_*_$(dpkg --print-architecture).deb ./reefora-settings_*_amd64.deb
 ```
 
 | Package | Command | Notes |
 | --- | --- | --- |
 | `harbor-files` | `harbor-files [folder]` | Does not make itself your default file manager. |
 | `harbor-taskmgr` | `harbor-taskmgr [--page performance:memory]` | Root-only changes ask through polkit. |
-| `win11-settings` | `win11-settings` | Installs under `/usr/local`; Ubuntu's Settings stays. |
+| `reefora-settings` | `reefora-settings` | Installs under `/usr/local`; Ubuntu's Settings stays. |
 | `HarborFiles-<v>.apk` | Android app | Install on the phone; Android 10 or later. |
 
 The packages replace the old combined `harbor` package.
@@ -94,7 +94,7 @@ tools/shot.sh files shot.png   # screenshot in a private headless GNOME Shell
 | --- | --- |
 | [docs/files.md](docs/files.md) | Every Files feature, the file-type icons, sharing and phone links |
 | [docs/taskmgr.md](docs/taskmgr.md) | Task Manager pages, Memory Sweep and memory optimisation |
-| [settings/README.md](settings/README.md) | Settings pages, App Hub integration, cleaner, environment variables |
+| [settings/README.md](settings/README.md) | Settings pages, Reefora Hub integration, cleaner, environment variables |
 | [android/README.md](android/README.md) | Android app features, build and signing |
 
 ## Repository layout

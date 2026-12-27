@@ -1,4 +1,4 @@
-"""Harbor Files: pure logic (no widgets).
+"""Reefora Files: pure logic (no widgets).
 
 Everything here is testable without a display: names, sorting, paths,
 pins, search matching, clipboard formats and the copy/move/delete workers
@@ -1525,7 +1525,7 @@ def parent_location(loc):
 
 
 def start_location(settings):
-    """Where a new window / tab opens (Options > General > Open Harbor Files to)."""
+    """Where a new window / tab opens (Options > General > Open Reefora Files to)."""
     mode = settings.get("open_to")
     if mode == "home":
         return HOME_PAGE
@@ -1702,7 +1702,7 @@ MESHDROP_EXE = "/opt/MeshDrop/meshdrop-desktop"
 
 
 def meshdrop_exe():
-    """MeshDrop's app (own file-sharing app) if installed, else ""."""
+    """Reefora Drop's app (own file-sharing app) if installed, else ""."""
     import shutil
     if os.access(MESHDROP_EXE, os.X_OK):
         return MESHDROP_EXE
@@ -1719,7 +1719,7 @@ def send_to_targets(home=None, desktop=None, documents=None, removable=(), meshd
     if meshdrop is None:
         meshdrop = meshdrop_exe()
     if meshdrop:
-        out.append(("MeshDrop", "meshdrop", meshdrop))
+        out.append(("Reefora Drop", "meshdrop", meshdrop))
     if desktop and os.path.normpath(desktop) != os.path.normpath(home):
         out.append(("Desktop (create shortcut)", "link", desktop))
     if documents and os.path.normpath(documents) != os.path.normpath(home):

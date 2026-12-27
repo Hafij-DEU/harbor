@@ -128,7 +128,7 @@ impl Model {
                     let ram: u64 = children.iter().map(|p| p.ram).sum();
                     let swap: u64 = children.iter().map(|p| p.swap).sum();
                     let note = if name == "meshdrop-desktop" {
-                        "MeshDrop clipboard helper"
+                        "Reefora Drop clipboard helper"
                     } else {
                         "Extra app copy"
                     };

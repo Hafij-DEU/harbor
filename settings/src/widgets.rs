@@ -96,8 +96,8 @@ pub fn card<R>(ui: &mut Ui, pal: &Palette, add: impl FnOnce(&mut Ui) -> R) -> R 
 }
 
 /// A rounded fill in `color` with the glass look of `pal.glass`, layered the
-/// way Fusion Desk draws its glass: optional shadow, the fill, the style's
-/// shading, the gloss band, corner glare, the pointer light and the rim.
+/// way Fusion Desk draws its glass, but flat (no shadow, no shading): the
+/// fill, the style's tone, the gloss band, corner glare, the pointer light and the rim.
 /// The same colour without transparency: dialogs and their text boxes stay
 /// readable over a see-through glass window.
 pub fn solid(color: Color32) -> Color32 {
@@ -130,56 +130,28 @@ pub fn glass_fill(pal: &Palette, rect: Rect, corner: u8, color: Color32) -> egui
     }
     let gloss = g.material == GlassMaterial::Gloss;
     let scale = crate::theme::Glass::scale;
-    let (ss, sh, rs, gs, ds, ls) = (
+    let (ss, sh, rs, gs, ls) = (
         scale(g.style_strength),
         scale(g.shine_strength),
         scale(g.rim_strength),
         scale(g.glare_strength),
-        scale(g.shadow_strength),
         scale(g.light_strength),
     );
     let (top, bottom) = (rect.top(), rect.bottom());
     let mut shapes = Vec::new();
-    if g.shadow && ds > 0.0 {
-        for (grow, a) in [(7.0_f32, 0.05), (4.0, 0.08), (1.5, 0.12)] {
-            let grow = grow * ds.max(0.3);
-            shapes.push(egui::Shape::rect_filled(
-                rect.translate(Vec2::new(0.0, grow * 0.5)).expand(grow),
-                corner.saturating_add(grow as u8),
-                black(a * ds * if dark { 2.2 } else { 1.0 }),
-            ));
-        }
-    }
     shapes.push(egui::Shape::rect_filled(rect, corner, color));
-    let full = |stops: &[(f32, Color32)]| rounded_rows(rect, r, top, bottom, stops);
-    // The style's shading follows the style strength.
+    // The style is one even tone: no shading. It follows the style strength.
     let (wk_shine, k_full) = (wk, k);
     let (wk, k) = (wk * ss, k * ss);
-    shapes.push(match g.style {
-        GlassStyle::Frosted => full(&[(0.0, white(0.30 * wk)), (1.0, white(0.16 * wk))]),
-        GlassStyle::Gel => full(&[
-            (0.0, white(0.40 * wk)),
-            (0.6, white(0.06 * wk)),
-            (1.0, if dark { black(0.14 * k) } else { white(0.0) }),
-        ]),
-        GlassStyle::Tinted => full(&[
-            (0.0, tinted(pal.accent, 0.34 * k)),
-            (1.0, tinted(pal.accent, 0.12 * k)),
-        ]),
-        GlassStyle::Smoke => full(&[(0.0, black(0.06 * k)), (1.0, black(0.24 * k))]),
-        GlassStyle::Halo => radial(
-            rect.center() - Vec2::new(0.0, rect.height() * 0.05),
-            rect.size() * 0.65,
-            white(0.26 * wk),
-            rect,
-            r,
-        ),
-        GlassStyle::Clear | GlassStyle::Glow | GlassStyle::Planner => full(&[
-            (0.0, white(0.18 * wk)),
-            (0.7, white(0.03 * wk)),
-            (1.0, white(0.0)),
-        ]),
-    });
+    let tone = match g.style {
+        GlassStyle::Frosted => white(0.23 * wk),
+        GlassStyle::Gel => white(0.16 * wk),
+        GlassStyle::Tinted => tinted(pal.accent, 0.23 * k),
+        GlassStyle::Smoke => black(0.15 * k),
+        GlassStyle::Halo => white(0.10 * wk),
+        GlassStyle::Clear | GlassStyle::Glow | GlassStyle::Planner => white(0.07 * wk),
+    };
+    shapes.push(egui::Shape::rect_filled(rect, corner, tone));
     if gloss {
         // Polished gloss: a specular band over the top, capped in height so
         // tall cards keep a calm body, and a deeper bottom on dark surfaces.
@@ -195,13 +167,6 @@ pub fn glass_fill(pal: &Palette, rect: Rect, corner: u8, color: Color32) -> egui
                 (1.0, white(0.0)),
             ],
         ));
-        if dark {
-            shapes.push(full(&[
-                (0.0, black(0.0)),
-                (0.6, black(0.0)),
-                (1.0, black(0.2 * k_full * sh)),
-            ]));
-        }
     }
     if g.glare && rect.height() >= 16.0 {
         // Light catching the glass: a glow near the top-left corner and a
@@ -404,53 +369,23 @@ pub fn glow_backdrop(painter: &egui::Painter, rect: Rect, pal: &Palette, corner:
     }
 }
 
-/// A Planner glass card like the Daily Routine Planner app: translucent
-/// fill with a top-to-bottom white sheen, a white rim, a bright top edge and
-/// a soft coloured shadow. Strong colours (accent buttons) stay solid with
+/// A Planner glass card: only the translucent fill, so the backdrop shows
+/// through, with a white rim and a bright top edge. No white sheen, shadow or
+/// shading. Strong colours (accent buttons) stay solid with
 /// just the top edge.
 fn planner_card(pal: &Palette, rect: Rect, corner: u8, color: Color32) -> egui::Shape {
     let dark = pal.bg.r() < 128;
     let wa = |a: f32| Color32::from_white_alpha((a.clamp(0.0, 1.0) * 255.0) as u8);
-    // Glass effect Soft: flat frosted glass, faint rim, almost no shadow (planner_glass.soften)
+    // Glass effect Soft: flat frosted glass, faint rim (planner_glass.soften)
     let soft = pal.glass.effect != crate::theme::GlassEffect::Strong;
-    let ds = crate::theme::Glass::scale(pal.glass.shadow_strength) * if soft { 0.30 } else { 1.0 };
     let r = (corner as f32).min(rect.height() / 2.0);
     let colourful = color.r().abs_diff(color.b()) > 60 || color.g().abs_diff(color.b()) > 60;
-    let flat_control = rect.height() < 44.0; // buttons, chips, inputs: no shadow
     let mut shapes = Vec::new();
     if color.a() == 0 {
         return egui::Shape::Noop;
     }
-    if pal.glass.shadow && ds > 0.0 && !flat_control {
-        let (cr, cg, cb) = if dark { (0, 0, 0) } else { (76, 61, 180) };
-        for (grow, dy, a) in [
-            (12.0_f32, 8.0_f32, 0.035),
-            (6.0, 4.0, 0.05),
-            (1.5, 1.5, 0.06),
-        ] {
-            let a = a * ds * if dark { 2.6 } else { 1.0 };
-            shapes.push(egui::Shape::rect_filled(
-                rect.translate(Vec2::new(0.0, dy)).expand(grow),
-                corner.saturating_add(grow as u8),
-                Color32::from_rgba_unmultiplied(cr, cg, cb, (a.min(1.0) * 255.0) as u8),
-            ));
-        }
-    }
     shapes.push(egui::Shape::rect_filled(rect, corner, color));
     if !colourful {
-        let (t, b) = match (dark, soft) {
-            (true, false) => (0.10, 0.03),
-            (true, true) => (0.03, 0.03),
-            (false, false) => (0.62, 0.30),
-            (false, true) => (0.42, 0.42),
-        };
-        shapes.push(rounded_rows(
-            rect,
-            r,
-            rect.top(),
-            rect.bottom(),
-            &[(0.0, wa(t)), (1.0, wa(b))],
-        ));
         shapes.push(egui::Shape::rect_stroke(
             rect.shrink(0.5),
             corner,
@@ -504,7 +439,11 @@ pub fn planner_backdrop(painter: &egui::Painter, rect: Rect, pal: &Palette, corn
     let stops: Vec<(f32, Color32)> = if let Some(cols) = pal.lumina {
         // Lumina Colourful: only a faint tint of the colours (same as planner_glass.py)
         // Blush keeps the least tint: lowest strength.
-        let k = if pal.glass.lumina_colours == crate::theme::LuminaColours::Blush { 0.2 } else { pal.glass.lumina_intensity as f32 / 100.0 };
+        let k = if pal.glass.lumina_colours == crate::theme::LuminaColours::Blush {
+            0.2
+        } else {
+            pal.glass.lumina_intensity as f32 / 100.0
+        };
         let (base, amt) = if dark {
             ([20.0, 16.0, 40.0], [0.09, 0.08, 0.07])
         } else {
@@ -982,26 +921,9 @@ pub fn paint_switch(painter: &egui::Painter, rect: Rect, t: f32, pal: &Palette, 
 }
 
 /// The Windows 10 home header: the title bar and the account band share
-/// one colour that fades a little toward the accent at the bottom.
-pub fn home10_header(pal: &Palette) -> (Color32, Color32) {
-    let dark = pal.bg.r() < 128;
-    let top = pal.nav_bg;
-    (
-        top,
-        lerp_color(top, pal.accent, if dark { 0.16 } else { 0.10 }),
-    )
-}
-
-/// Fill `rect` with a vertical gradient from `top` to `bottom`.
-pub fn vgradient(painter: &egui::Painter, rect: Rect, top: Color32, bottom: Color32) {
-    let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(rect.left_top(), top);
-    mesh.colored_vertex(rect.right_top(), top);
-    mesh.colored_vertex(rect.left_bottom(), bottom);
-    mesh.colored_vertex(rect.right_bottom(), bottom);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(1, 3, 2);
-    painter.add(egui::Shape::mesh(mesh));
+/// one flat colour.
+pub fn home10_header(pal: &Palette) -> Color32 {
+    pal.nav_bg
 }
 
 pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {

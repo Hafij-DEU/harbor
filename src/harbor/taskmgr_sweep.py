@@ -1,4 +1,4 @@
-"""Memory Sweep for Harbor Task Manager (no GTK).
+"""Memory Sweep for Reefora Tasks (no GTK).
 
 Ported from Memory Sweep 1.4.0: see what fills your RAM, then end it or
 remove it. Process scan and grouping by app, extra helper copies of
@@ -52,7 +52,7 @@ NAMES = {
 }
 # What a known app uses its extra copy for (see extra_copies).
 EXTRA_NOTES = {
-    "meshdrop-desktop": "MeshDrop's clipboard helper",
+    "meshdrop-desktop": "Reefora Drop's clipboard helper",
 }
 EXTRA_MIN = 20 << 20  # smaller extra copies are not suggested
 HINTS = {
@@ -427,7 +427,7 @@ def extra_copies(inst):
 
     Such an app runs one main process that starts helpers with --type= (renderer, GPU,
     network, zygote). Some apps also start a second full copy of themselves as a helper,
-    MeshDrop for its clipboard. That copy brings its own GPU, network and zygote
+    Reefora Drop for its clipboard. That copy brings its own GPU, network and zygote
     processes. It is a main process (no --type=, has --type= children) whose parent is
     a main process of the same program. The instance root is never one."""
     kids = defaultdict(list)

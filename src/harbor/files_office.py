@@ -1,4 +1,4 @@
-"""Harbor Files: office document previews through Craft Suite (no widgets).
+"""Reefora Files: office document previews through Craft Suite (no widgets).
 
 Word (docx/doc/odt/rtf) and Slide (pptx) documents are rendered to PNG by
 wordcraft-cli / deckcraft-cli; spreadsheets (xlsx/csv/tsv) are read as CSV

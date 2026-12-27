@@ -1,4 +1,4 @@
-//! Harbor Settings: a Windows 11 / Windows 10 style Settings app for Ubuntu.
+//! Reefora Settings: a Windows 11 / Windows 10 style Settings app for Ubuntu.
 //!
 //! Code map (each folder's `mod.rs` explains its own files):
 //! | Module | What lives there |
@@ -16,33 +16,47 @@
 
 mod advanced;
 mod app;
+mod browser_clean;
 mod cleaner;
 mod desktop;
 mod device_count;
 mod hub;
 mod icons;
+mod instance;
 mod inventory;
 mod jobs;
 mod jobview;
 #[allow(dead_code)] // parts are used only by the harbor-keyboardd service
 mod keyboard;
+mod native;
 mod pages;
 mod security;
 mod system;
 mod theme;
 mod welcome;
+#[path = "../../shared/update.rs"]
+mod update;
+mod update_prompt;
 mod whats_new;
 mod widgets;
 
 use eframe::egui;
 
-/// Process start, used by the `WIN11_SETTINGS_STARTUP` diagnostic.
+/// Process start, used by the `REEFORA_SETTINGS_STARTUP` diagnostic.
 pub static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
 fn main() -> eframe::Result<()> {
+    if let Some(code) = native::dispatch() {
+        std::process::exit(code);
+    }
     let _ = START.set(std::time::Instant::now());
-    // `--ui win10` starts the same app in the Windows 10 interface without
-    // changing the saved choice; a launcher entry uses this.
+    native::former_names::adopt();
+    // `--ui win10` opens the Windows 10 interface (in the open window when
+    // there is one) and remembers it, like the switch in the title bar.
+    let mut asked = instance::Request {
+        design: None,
+        view: std::env::var("REEFORA_SETTINGS_VIEW").ok(),
+    };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let value = if let Some(value) = arg.strip_prefix("--ui=") {
@@ -54,8 +68,8 @@ fn main() -> eframe::Result<()> {
         };
         if let Some(value) = value {
             match value.as_str() {
-                "win10" | "10" => std::env::set_var("WIN11_SETTINGS_UI", "win10"),
-                "win11" | "11" => std::env::set_var("WIN11_SETTINGS_UI", "win11"),
+                "win10" | "10" => asked.design = Some(theme::Design::Win10),
+                "win11" | "11" => asked.design = Some(theme::Design::Win11),
                 other => {
                     eprintln!("unknown interface '{other}' (use win10 or win11)");
                     return Ok(());
@@ -64,14 +78,19 @@ fn main() -> eframe::Result<()> {
         }
     }
     // Diagnostic: list every pending update (apt, snap, Flatpak) and exit.
-    if std::env::var("WIN11_SETTINGS_UPDATES").is_ok() {
+    if std::env::var("REEFORA_SETTINGS_UPDATES").is_ok() {
         for u in system::check_updates() {
             println!("{:8} {:40} {} -> {}", u.source, u.name, u.old, u.new);
         }
         return Ok(());
     }
+    // Diagnostic: what one part reads from the system, as JSON.
+    if let Ok(part) = std::env::var("REEFORA_SETTINGS_DUMP") {
+        println!("{}", native::dump(&part));
+        return Ok(());
+    }
     // Diagnostic: time one full system probe without opening a window.
-    if std::env::var("WIN11_SETTINGS_PROBE").is_ok() {
+    if std::env::var("REEFORA_SETTINGS_PROBE").is_ok() {
         let start = std::time::Instant::now();
         let info = system::Info::load();
         println!(
@@ -86,7 +105,7 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     }
     // Diagnostic: run one discovery pass and report how long it takes.
-    if std::env::var("WIN11_SETTINGS_SCAN").is_ok() {
+    if std::env::var("REEFORA_SETTINGS_SCAN").is_ok() {
         let start = std::time::Instant::now();
         match system::scan_bluetooth() {
             Ok(()) => println!(
@@ -101,7 +120,7 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     }
     // Diagnostic: the install recipes App Hub has saved.
-    if std::env::var("WIN11_SETTINGS_FAVORITES").is_ok() {
+    if std::env::var("REEFORA_SETTINGS_FAVORITES").is_ok() {
         for favorite in hub::load_favorites() {
             println!(
                 "{:<8} {:<30} installable={:<5} {}",
@@ -114,14 +133,14 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     }
     // Diagnostic: how every default-application type resolves.
-    if std::env::var("WIN11_SETTINGS_MIME").is_ok() {
+    if std::env::var("REEFORA_SETTINGS_MIME").is_ok() {
         for (mime, id) in system::mime_report() {
             println!("{mime}\t{id}");
         }
         return Ok(());
     }
     // Diagnostic: read-only check of the pending upgrade list.
-    if std::env::var("WIN11_SETTINGS_UPDATES").is_ok() {
+    if std::env::var("REEFORA_SETTINGS_UPDATES").is_ok() {
         let updates = system::check_updates();
         println!(
             "{} pending update(s), phased={}",
@@ -134,7 +153,7 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     }
     // Diagnostic: exercise every setter, verify the write, then restore.
-    if std::env::var("WIN11_SETTINGS_SELFTEST").is_ok() {
+    if std::env::var("REEFORA_SETTINGS_SELFTEST").is_ok() {
         let get = |schema: &str, key: &str| -> String {
             String::from_utf8_lossy(
                 &std::process::Command::new("gsettings")
@@ -575,19 +594,37 @@ fn main() -> eframe::Result<()> {
             .and_then(|v| v.parse::<f32>().ok())
             .unwrap_or(default)
     };
-    // The window is always clear: Settings draws its own rounded body and
-    // shadow, as GTK does for Harbor Files.
+    // Only one Settings runs at a time. Screenshot runs stay apart from the
+    // user's window and from the saved interface.
+    let primary = if std::env::var("REEFORA_SETTINGS_SCREENSHOT").is_ok() {
+        if let Some(design) = asked.design {
+            std::env::set_var("REEFORA_SETTINGS_UI", design.key());
+        }
+        None
+    } else {
+        let primary = match instance::claim(&asked) {
+            instance::Claim::First(primary) => Some(primary),
+            instance::Claim::AlreadyOpen => return Ok(()),
+            instance::Claim::Unavailable => None,
+        };
+        if let Some(design) = asked.design {
+            system::save_design(design);
+        }
+        primary
+    };
+    // The window is always clear: Settings draws its own rounded body.
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Reefora Settings")
             .with_inner_size([
-                env_f32("WIN11_SETTINGS_WIDTH", 1280.0),
-                env_f32("WIN11_SETTINGS_HEIGHT", 800.0),
+                env_f32("REEFORA_SETTINGS_WIDTH", 1280.0),
+                env_f32("REEFORA_SETTINGS_HEIGHT", 800.0),
             ])
             .with_min_inner_size([1024.0, 680.0])
             .with_decorations(false)
             .with_resizable(true)
-            .with_app_id("win11-settings")
+            // The launcher's id: Fusion Desk finds the window by it.
+            .with_app_id("reefora-settings")
             .with_transparent(true),
         renderer: eframe::Renderer::Glow,
         ..Default::default()
@@ -596,6 +633,6 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Settings",
         options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
+        Box::new(|cc| Ok(Box::new(app::App::new(cc, primary)))),
     )
 }

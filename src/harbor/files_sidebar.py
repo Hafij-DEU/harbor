@@ -1,4 +1,4 @@
-"""Harbor Files: the navigation pane (Home, Quick access, This PC, drives, Network, Trash)."""
+"""Reefora Files: the navigation pane (Home, Quick access, This PC, drives, Network, Trash)."""
 
 import os
 import re
@@ -118,11 +118,11 @@ def mount_label(mount):
     if gd and (uri.rstrip("/") == gd.rstrip("/") or ":47295" in uri):
         return "Google Drive"
     if md and uri.rstrip("/") == md.rstrip("/"):
-        return "My devices (MeshDrop)"
+        return "My devices (Reefora Drop)"
     if uri.startswith("dav://127.0.0.1:47295"):
         return "Google Drive"
     if uri.startswith("dav://127.0.0.1:"):
-        return "My devices (MeshDrop)"
+        return "My devices (Reefora Drop)"
     return mount.get_name() or "Drive"
 
 
@@ -169,7 +169,7 @@ def drive_device(obj):
 
 
 def meshdrop_devices_url():
-    """MeshDrop's private WebDAV address of the paired devices (it writes it while running), or None."""
+    """Reefora Drop's private WebDAV address of the paired devices (it writes it while running), or None."""
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     try:
         with open(os.path.join(base, "meshdrop", "fsdav-url"), encoding="utf-8") as f:
@@ -180,7 +180,7 @@ def meshdrop_devices_url():
 
 
 def meshdrop_gdrive_url():
-    """MeshDrop's built-in Google Drive WebDAV address (it writes it while running), or None."""
+    """Reefora Drop's built-in Google Drive WebDAV address (it writes it while running), or None."""
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     try:
         with open(os.path.join(base, "meshdrop", "gdrive-dav-url"), encoding="utf-8") as f:
@@ -393,12 +393,12 @@ class Sidebar(Gtk.Box):
         if self.settings.get("network_in_sidebar", True):
             md = meshdrop_devices_url()
             if md and md.rstrip("/") not in mounted_uris:
-                add("meshdrop", "My devices (MeshDrop)", "phone-symbolic", md, indent=14,
-                    tooltip="Your phones and PCs paired in MeshDrop: open their files")
+                add("meshdrop", "My devices (Reefora Drop)", "phone-symbolic", md, indent=14,
+                    tooltip="Your phones and PCs paired in Reefora Drop: open their files")
             gd = meshdrop_gdrive_url()
             if gd and gd.rstrip("/") not in mounted_uris:
                 add("meshdrop-gdrive", "Google Drive", "folder-remote-symbolic", gd, indent=14,
-                    tooltip="Browse your 5 TB Google Drive online via MeshDrop")
+                    tooltip="Browse your 5 TB Google Drive online via Reefora Drop")
         if self.settings.get("share_in_sidebar"):
             add("wifi-share", "Share over Wi-Fi", "network-wireless-symbolic", ("action", "share"),
                 tooltip="Share files with your phone, show the QR code or scan the phone's code")

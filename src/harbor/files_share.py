@@ -1,4 +1,4 @@
-"""Harbor Files: share folders over Wi-Fi (web page + minimal WebDAV).
+"""Reefora Files: share folders over Wi-Fi (web page + minimal WebDAV).
 
 Security rules (keep them when you change this file):
   * listens on the LAN address only (or 127.0.0.1 for "USB cable only", where
@@ -483,7 +483,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._login_form("", 200)
 
     def _login_form(self, msg, code):
-        body = ("<div class=box><h2>Harbor Files</h2><p>Enter the PIN shown on the computer.</p>"
+        body = ("<div class=box><h2>Reefora Files</h2><p>Enter the PIN shown on the computer.</p>"
                 "<form method=post action=/login><input type=password name=pin "
                 "inputmode=numeric autocomplete=off maxlength=6 autofocus><br>"
                 "<button>Open</button></form><p class=err>%s</p></div>" % html.escape(msg))

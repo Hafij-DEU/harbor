@@ -425,7 +425,7 @@ The network will not reconnect automatically."
 
     /// The glass style this window paints with.
     pub fn glass(&self) -> crate::theme::Glass {
-        if let Ok(v) = std::env::var("WIN11_SETTINGS_GLASS") {
+        if let Ok(v) = std::env::var("REEFORA_SETTINGS_GLASS") {
             return crate::theme::Glass::from_text(&v);
         }
         self.resolved_glass(system::GlassScope::Settings)
@@ -497,12 +497,56 @@ The network will not reconnect automatically."
         }
         self.design = design;
         system::save_design(design);
-        self.search.clear();
-        self.view = match design {
-            crate::theme::Design::Win10 => View::Home,
-            crate::theme::Design::Win11 => View::Page(Page::System),
-        };
+        self.view = view_in(self.view, design);
         self.notify(format!("{} interface applied", design.label()));
+    }
+
+    /// A second launch: show what it asked for in this window.
+    pub(crate) fn open_request(&mut self, ctx: &Context, request: crate::instance::Request) {
+        if let Some(design) = request.design {
+            self.set_design(design);
+        }
+        if let Some(view) = request
+            .view
+            .and_then(|name| super::named_view(&name, self.design))
+        {
+            self.search.clear();
+            self.view = view;
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        // Wayland does not let a window take focus: ask for attention there.
+        ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
+            egui::UserAttentionType::Informational,
+        ));
+    }
+}
+
+/// The same place in the other interface: the open page stays. The two start
+/// screens match each other (Windows 10's tiles, Windows 11's System page).
+fn view_in(view: View, design: crate::theme::Design) -> View {
+    match (design, view) {
+        (crate::theme::Design::Win10, View::Page(Page::System)) => View::Home,
+        (crate::theme::Design::Win11, View::Home) => View::Page(Page::System),
+        _ => view,
+    }
+}
+
+#[cfg(test)]
+mod design_tests {
+    use super::*;
+    use crate::theme::Design;
+
+    #[test]
+    fn switching_the_interface_keeps_the_place() {
+        for view in [
+            View::Home,
+            View::Page(Page::Network),
+            View::Detail(Page::System, Detail::Display),
+        ] {
+            let there = view_in(view, Design::Win11);
+            assert_eq!(view_in(there, Design::Win10), view);
+        }
     }
 }
 

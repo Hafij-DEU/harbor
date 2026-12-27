@@ -1,4 +1,4 @@
-"""Harbor Files: Customize folder (colour, icon, badge).
+"""Reefora Files: Customize folder (colour, icon, badge).
 
 "Show this icon in" picks where the choice is kept:
 
@@ -114,7 +114,7 @@ class CustomizeDialog(Adw.Dialog):
         for scope, title, sub in (
                 ("global", "All file managers",
                  "Files, Nemo, Caja and the desktop show it too"),
-                ("harbor", "Harbor Files only",
+                ("harbor", "Reefora Files only",
                  "Other file managers keep their own icon")):
             chk = Gtk.CheckButton(valign=Gtk.Align.CENTER, active=(scope == self.scope))
             if first is None:
@@ -402,7 +402,7 @@ class CustomizeDialog(Adw.Dialog):
             self._refresh()
             return
         self.saved[scope] = ics.clean_state(state)
-        where = "in Harbor Files only" if scope == "harbor" else "in all file managers"
+        where = "in Reefora Files only" if scope == "harbor" else "in all file managers"
         self.win.notify_toast("Folder icon updated %s" % where)
         tab = self.win.tab()
         if tab is not None:

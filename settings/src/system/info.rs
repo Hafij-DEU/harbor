@@ -240,14 +240,14 @@ pub(crate) fn cache_path() -> Option<std::path::PathBuf> {
         .ok()
         .filter(|v| !v.is_empty())
         .or_else(|| std::env::var("HOME").ok().map(|h| format!("{h}/.cache")))?;
-    Some(std::path::Path::new(&base).join("win11-settings/info.json"))
+    Some(std::path::Path::new(&base).join("reefora-settings/info.json"))
 }
 
 /// The snapshot written by the previous launch. It lets the first frame show
 /// real storage, hardware and network values instead of "…" while the live
 /// probe runs in the background.
 pub fn cached_info() -> Option<Info> {
-    if std::env::var("WIN11_SETTINGS_NOCACHE").is_ok() {
+    if std::env::var("REEFORA_SETTINGS_NOCACHE").is_ok() {
         return None;
     }
     let path = cache_path()?;
@@ -259,7 +259,7 @@ pub fn cached_info() -> Option<Info> {
 }
 
 pub(crate) fn save_cache(info: &Info) {
-    if std::env::var("WIN11_SETTINGS_NOCACHE").is_ok() {
+    if std::env::var("REEFORA_SETTINGS_NOCACHE").is_ok() {
         return;
     }
     let Some(path) = cache_path() else { return };
@@ -414,7 +414,7 @@ impl Info {
         // night light switch did nothing during the day. Treat that default
         // as "no schedule" once, then let the user opt in again.
         let marker = format!(
-            "{}/.config/win11-settings/night-light-migrated",
+            "{}/.config/reefora-settings/night-light-migrated",
             if info.home.is_empty() {
                 std::env::var("HOME").unwrap_or_default()
             } else {

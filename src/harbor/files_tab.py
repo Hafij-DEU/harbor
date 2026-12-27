@@ -1,4 +1,4 @@
-"""Harbor Files: one tab (history + pages + folder view) and the address bar."""
+"""Reefora Files: one tab (history + pages + folder view) and the address bar."""
 
 import os
 

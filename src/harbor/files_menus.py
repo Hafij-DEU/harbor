@@ -1,4 +1,4 @@
-"""Harbor Files: menu models for the command bar and the context menus."""
+"""Reefora Files: menu models for the command bar and the context menus."""
 
 from gi.repository import Gio, GLib
 
@@ -152,7 +152,7 @@ def more_menu(pin_label="Pin to Quick access"):
                 section(item("Properties", "win.properties"),
                         item("Settings", "win.options"),
                         item("What’s new · NEW" if badge_seconds_remaining() else "What’s new", "win.whats-new"),
-                        item("About Harbor Files", "win.about")))
+                        item("About Reefora Files", "win.about")))
 
 
 def open_with_menu(content_type, limit=12):

@@ -1,4 +1,4 @@
-"""Harbor Files: the preview pane (Alt+P).
+"""Reefora Files: the preview pane (Alt+P).
 
 Shows the selected file: images, the start of text files, the first page of
 a PDF, video/audio players (never autoplay), a font sample, a folder's item
@@ -448,7 +448,7 @@ class PreviewPane(Gtk.Box):
                                       Gio.SubprocessFlags.STDOUT_SILENCE
                                       | Gio.SubprocessFlags.STDERR_SILENCE)
         except GLib.Error as e:
-            common_toast(self.win, "Couldn't start App Hub: %s" % e.message)
+            common_toast(self.win, "Couldn't start Reefora Hub: %s" % e.message)
             return
 
         def done(p, res):

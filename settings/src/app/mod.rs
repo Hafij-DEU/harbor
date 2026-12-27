@@ -26,7 +26,7 @@ pub const TITLE_H: f32 = 48.0;
 /// Windows 10 title bars are half the height of Windows 11 ones.
 pub const TITLE_H_10: f32 = 32.0;
 
-/// Clear margin around the window body for its shadow (not maximized).
+/// Clear margin around the window body, for resizing (not maximized).
 pub const FRAME_MARGIN: f32 = 14.0;
 
 /// Corner radius of the window body, as Harbor Files (GTK) windows.
@@ -58,7 +58,7 @@ pub struct App {
     pub recent: Vec<View>,
     /// Glass values per scope (`system::GlassScope::ALL` order); `None`
     /// follows the scope above.
-    pub glass_scopes: [Option<crate::theme::Glass>; 11],
+    pub glass_scopes: [Option<crate::theme::Glass>; 12],
     /// The scope Personalisation › Glass effects is editing.
     pub glass_edit: system::GlassScope,
     /// The window was created see-through (glass opacity below 100).
@@ -77,6 +77,8 @@ pub struct App {
     last_accent: Color32,
     last_design: crate::theme::Design,
     appearance_rx: Receiver<system::Appearance>,
+    /// Requests from later launches (one window at a time).
+    requests_rx: Option<Receiver<crate::instance::Request>>,
     pub system_mode: Mode,
     pub system_accent: Option<Color32>,
     pub system_accent_name: String,
@@ -146,6 +148,7 @@ pub struct App {
 
     pub welcome: Option<crate::welcome::Welcome>,
     pub whats_new: Option<crate::whats_new::WhatsNew>,
+    pub update: crate::update_prompt::Update,
     pub desk: crate::desktop::State,
     screenshot_path: Option<String>,
     screenshot_requested: bool,
@@ -153,14 +156,17 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        primary: Option<crate::instance::Primary>,
+    ) -> Self {
         theme::install_fonts(&cc.egui_ctx);
 
         let a11y = system::accessibility();
         let privacy = system::privacy();
         let scale = a11y.text_scale;
         // Testing hook: shrink the whole UI so a full page fits in a screenshot.
-        let zoom = std::env::var("WIN11_SETTINGS_ZOOM")
+        let zoom = std::env::var("REEFORA_SETTINGS_ZOOM")
             .ok()
             .and_then(|v| v.parse::<f32>().ok())
             .unwrap_or(scale * APP_ZOOM);
@@ -172,13 +178,13 @@ impl App {
         let system_accent = appearance
             .accent
             .map(|(r, g, b)| Color32::from_rgb(r, g, b));
-        let follow_system = match std::env::var("WIN11_SETTINGS_MODE").as_deref() {
+        let follow_system = match std::env::var("REEFORA_SETTINGS_MODE").as_deref() {
             Ok("dark") => false,
             Ok("light") => false,
             Ok("custom") => false,
             _ => true,
         };
-        let mode = match std::env::var("WIN11_SETTINGS_MODE").as_deref() {
+        let mode = match std::env::var("REEFORA_SETTINGS_MODE").as_deref() {
             Ok("dark") => Mode::Dark,
             Ok("light") => Mode::Light,
             _ if follow_system => appearance.mode,
@@ -207,7 +213,7 @@ impl App {
         // values are on screen in the first frame; the live probe replaces
         // them a moment later.
         let startup_info = system::cached_info();
-        if std::env::var("WIN11_SETTINGS_STARTUP").is_ok() {
+        if std::env::var("REEFORA_SETTINGS_STARTUP").is_ok() {
             eprintln!(
                 "startup snapshot: {} at {:.0} ms",
                 if startup_info.is_some() {
@@ -227,7 +233,7 @@ impl App {
         std::thread::spawn(move || {
             // Testing hook: hold the live probe back so the first paint can be
             // inspected while old values are still on screen.
-            if std::env::var("WIN11_SETTINGS_SLOW_PROBE").is_ok() {
+            if std::env::var("REEFORA_SETTINGS_SLOW_PROBE").is_ok() {
                 std::thread::sleep(Duration::from_secs(4));
             }
             let info = Info::load();
@@ -235,54 +241,11 @@ impl App {
             ctx.request_repaint();
         });
 
-        let requested_view = std::env::var("WIN11_SETTINGS_VIEW").unwrap_or_default();
-        let view = match requested_view.as_str() {
-            "home" if design == crate::theme::Design::Win10 => View::Home,
-            "home" => View::Page(Page::System),
-            "system" => View::Page(Page::System),
-            "display" => View::Detail(Page::System, Detail::Display),
-            "sound" => View::Detail(Page::System, Detail::Sound),
-            "notifications" => View::Detail(Page::System, Detail::Notifications),
-            "power" => View::Detail(Page::System, Detail::Power),
-            "storage" => View::Detail(Page::System, Detail::Storage),
-            "about" => View::Detail(Page::System, Detail::About),
-            "pointer" => View::Detail(Page::System, Detail::Pointer),
-            "keyboard" => View::Detail(Page::System, Detail::Keyboard),
-            "defaultapps" => View::Detail(Page::System, Detail::DefaultApps),
-            "advanced" => View::Page(Page::Advanced),
-            key if key.starts_with("tweaks-") => TWEAK_GROUPS
-                .iter()
-                .position(|g| g.3 == key)
-                .map_or(View::Page(Page::Advanced), |i| {
-                    View::Detail(Page::Advanced, Detail::TweakGroup(i as u8))
-                }),
-            key if key.starts_with("security") => crate::app::SECURITY_PAGES
-                .iter()
-                .position(|g| g.2 == key)
-                .map_or(View::Page(Page::Privacy), |i| {
-                    View::Detail(Page::Privacy, Detail::Security(i as u8))
-                }),
-            "dns" | "advanced-network" => View::Detail(Page::Network, Detail::AdvancedNetwork),
-            "bluetooth" => View::Page(Page::Bluetooth),
-            "network" => View::Page(Page::Network),
-            "personalisation" => View::Page(Page::Personalisation),
-            "apps" => View::Page(Page::Apps),
-            // Kept for old launch links: App Hub is now part of Apps.
-            "apphub" => View::Page(Page::Apps),
-            "accounts" => View::Page(Page::Accounts),
-            "desktop" | "tweaks" => View::Page(Page::Desktop),
-            "multitasking" => View::Detail(Page::Desktop, Detail::Desk(0)),
-            "dock" => View::Detail(Page::Desktop, Detail::Desk(1)),
-            "startup" => View::Detail(Page::Desktop, Detail::Desk(7)),
-            "fusion" | "fusion-taskbar" | "extensions" => View::Page(Page::Extensions),
-            "accessibility" => View::Page(Page::Accessibility),
-            "privacy" => View::Page(Page::Privacy),
-            "time" => View::Page(Page::TimeLanguage),
-            "compatibility" => View::Page(Page::Compatibility),
-            "updates" => View::Page(Page::Updates),
-            _ if design == crate::theme::Design::Win10 => View::Home,
-            _ => View::Page(Page::System),
-        };
+        let requested_view = std::env::var("REEFORA_SETTINGS_VIEW").unwrap_or_default();
+        let view = named_view(&requested_view, design).unwrap_or(match design {
+            crate::theme::Design::Win10 => View::Home,
+            crate::theme::Design::Win11 => View::Page(Page::System),
+        });
 
         let mut app = Self {
             info: startup_info.unwrap_or_else(Info::placeholder),
@@ -301,8 +264,8 @@ impl App {
                 system::harbor_scope_follows_global();
                 system::GlassScope::ALL.map(system::scope_glass)
             },
-            // the desktop-wide glass opens first; WIN11_SETTINGS_GLASS_SCOPE=<index> for screenshots
-            glass_edit: std::env::var("WIN11_SETTINGS_GLASS_SCOPE")
+            // the desktop-wide glass opens first; REEFORA_SETTINGS_GLASS_SCOPE=<index> for screenshots
+            glass_edit: std::env::var("REEFORA_SETTINGS_GLASS_SCOPE")
                 .ok()
                 .and_then(|v| v.parse::<usize>().ok())
                 .and_then(|i| system::GlassScope::ALL.get(i).copied())
@@ -317,6 +280,10 @@ impl App {
             last_accent: accent,
             last_design: design,
             appearance_rx,
+            requests_rx: primary.map(|p| {
+                let ctx = cc.egui_ctx.clone();
+                p.listen(move || ctx.request_repaint())
+            }),
             system_mode: appearance.mode,
             system_accent,
             system_accent_name: appearance.accent_name.clone(),
@@ -369,15 +336,16 @@ impl App {
             activity_log_open: false,
             welcome: None,
             whats_new: None,
+            update: Default::default(),
             desk: Default::default(),
-            screenshot_path: std::env::var("WIN11_SETTINGS_SCREENSHOT").ok(),
+            screenshot_path: std::env::var("REEFORA_SETTINGS_SCREENSHOT").ok(),
             screenshot_requested: false,
             first_frame_logged: false,
         };
         if crate::hub::available() {
             app.hub.tab = AppsTab::MyApps;
         }
-        match std::env::var("WIN11_SETTINGS_APPS_TAB").as_deref() {
+        match std::env::var("REEFORA_SETTINGS_APPS_TAB").as_deref() {
             Ok("myapps") => app.hub.tab = AppsTab::MyApps,
             Ok("updates") => app.hub.tab = AppsTab::Updates,
             Ok("library") => app.hub.tab = AppsTab::Library,
@@ -390,13 +358,19 @@ impl App {
         app.whats_new = crate::whats_new::at_start(app.welcome.is_some());
         app.start_home_usage();
         app.load_photo(None);
-        if std::env::var("WIN11_SETTINGS_SCREENSHOT").is_err() {
+        if std::env::var("REEFORA_UPDATE_FROM").is_ok()
+            && std::env::var("REEFORA_SETTINGS_SCREENSHOT").is_ok()
+        {
+            crate::update_prompt::at_start(&mut app);
+        }
+        if std::env::var("REEFORA_SETTINGS_SCREENSHOT").is_err() {
             crate::device_count::start();
+            crate::update_prompt::at_start(&mut app);
             app.hub_refresh();
             app.check_updates();
-        } else if let Ok(kind) = std::env::var("WIN11_SETTINGS_FAKE_JOB") {
+        } else if let Ok(kind) = std::env::var("REEFORA_SETTINGS_FAKE_JOB") {
             app.fake_job(&kind);
-        } else if std::env::var("WIN11_SETTINGS_OPEN_CLEANER").is_ok() {
+        } else if std::env::var("REEFORA_SETTINGS_OPEN_CLEANER").is_ok() {
             // Screenshot of Free Up Space (`browsers` = only the browser groups).
             app.open_cleaner();
         }
@@ -446,10 +420,60 @@ impl App {
     }
 }
 
+/// The page a launch asks for by name (`REEFORA_SETTINGS_VIEW`).
+fn named_view(name: &str, design: crate::theme::Design) -> Option<View> {
+    Some(match name {
+        "home" if design == crate::theme::Design::Win10 => View::Home,
+        "home" => View::Page(Page::System),
+        "system" => View::Page(Page::System),
+        "display" => View::Detail(Page::System, Detail::Display),
+        "sound" => View::Detail(Page::System, Detail::Sound),
+        "notifications" => View::Detail(Page::System, Detail::Notifications),
+        "power" => View::Detail(Page::System, Detail::Power),
+        "storage" => View::Detail(Page::System, Detail::Storage),
+        "about" => View::Detail(Page::System, Detail::About),
+        "pointer" => View::Detail(Page::System, Detail::Pointer),
+        "keyboard" => View::Detail(Page::System, Detail::Keyboard),
+        "defaultapps" => View::Detail(Page::System, Detail::DefaultApps),
+        "advanced" => View::Page(Page::Advanced),
+        key if key.starts_with("tweaks-") => TWEAK_GROUPS
+            .iter()
+            .position(|g| g.3 == key)
+            .map_or(View::Page(Page::Advanced), |i| {
+                View::Detail(Page::Advanced, Detail::TweakGroup(i as u8))
+            }),
+        key if key.starts_with("security") => crate::app::SECURITY_PAGES
+            .iter()
+            .position(|g| g.2 == key)
+            .map_or(View::Page(Page::Privacy), |i| {
+                View::Detail(Page::Privacy, Detail::Security(i as u8))
+            }),
+        "dns" | "advanced-network" => View::Detail(Page::Network, Detail::AdvancedNetwork),
+        "bluetooth" => View::Page(Page::Bluetooth),
+        "network" => View::Page(Page::Network),
+        "personalisation" => View::Page(Page::Personalisation),
+        "apps" => View::Page(Page::Apps),
+        // Kept for old launch links: App Hub is now part of Apps.
+        "apphub" => View::Page(Page::Apps),
+        "accounts" => View::Page(Page::Accounts),
+        "desktop" | "tweaks" => View::Page(Page::Desktop),
+        "multitasking" => View::Detail(Page::Desktop, Detail::Desk(0)),
+        "dock" => View::Detail(Page::Desktop, Detail::Desk(1)),
+        "startup" => View::Detail(Page::Desktop, Detail::Desk(7)),
+        "fusion" | "fusion-taskbar" | "extensions" => View::Page(Page::Extensions),
+        "accessibility" => View::Page(Page::Accessibility),
+        "privacy" => View::Page(Page::Privacy),
+        "time" => View::Page(Page::TimeLanguage),
+        "compatibility" => View::Page(Page::Compatibility),
+        "updates" => View::Page(Page::Updates),
+        _ => return None,
+    })
+}
+
 impl eframe::App for App {
     fn ui(&mut self, root: &mut Ui, _frame: &mut eframe::Frame) {
         self.note_recent();
-        if std::env::var("WIN11_SETTINGS_STARTUP").is_ok() && !self.first_frame_logged {
+        if std::env::var("REEFORA_SETTINGS_STARTUP").is_ok() && !self.first_frame_logged {
             self.first_frame_logged = true;
             eprintln!(
                 "first frame at {:.0} ms",
@@ -487,8 +511,8 @@ impl eframe::App for App {
         let pal = self.pal();
         self.handle_resize(&ctx);
 
-        // Like GTK windows (Harbor Files): rounded corners and a soft shadow
-        // in a clear margin; maximized and full-screen windows fill the screen.
+        // Rounded corners inside a clear margin, no shadow; maximized and
+        // full-screen windows fill the screen.
         let (maximized, fullscreen) = ctx.input(|i| {
             let vp = i.viewport();
             (
@@ -504,20 +528,6 @@ impl eframe::App for App {
             outer
         };
         self.frame_r = if framed { FRAME_RADIUS } else { 0 };
-        if framed {
-            // GNOME's window shadow: soft and a little below the window,
-            // lighter when not focused. egui's feathered shadow has no hard
-            // outline (rings of 1 px strokes left a line at the edge).
-            let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
-            let (alpha, blur, drop) = if focused { (70, 20, 3) } else { (40, 14, 2) };
-            let shadow = egui::epaint::Shadow {
-                offset: [0, drop],
-                blur,
-                spread: 0,
-                color: Color32::from_black_alpha(alpha),
-            };
-            root.painter().add(shadow.as_shape(full, self.frame_r));
-        }
         root.painter().rect_filled(full, self.frame_r, pal.bg);
         widgets::glow_backdrop(root.painter(), full, &pal, self.frame_r as f32);
 
@@ -563,7 +573,7 @@ impl eframe::App for App {
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         // The window is always clear: the body fill sets how much of the
-        // desktop shows through, and the margin holds the shadow. Clear to
+        // desktop shows through, and the margin stays empty. Clear to
         // black, since the compositor reads premultiplied alpha and any
         // colour here would be added over the desktop as a light haze.
         [0.0, 0.0, 0.0, 0.0]

@@ -1,4 +1,4 @@
-"""Shared table, page and dialog helpers for Harbor Task Manager."""
+"""Shared table, page and dialog helpers for Reefora Tasks."""
 
 import gi
 

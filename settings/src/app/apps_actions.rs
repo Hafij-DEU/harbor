@@ -58,7 +58,7 @@ impl App {
             let result = if hub::available() {
                 hub::list()
             } else {
-                Err("The app-hub command was not found. Install App Hub first.".to_owned())
+                Err("The app-hub command was not found. Install Reefora Hub first.".to_owned())
             };
             let library = hub::load_library();
             let favorites = hub::load_favorites();
@@ -72,7 +72,7 @@ impl App {
             return;
         };
         if !favorite.installable() {
-            self.notify_error("Install this one from App Hub — it downloads a file");
+            self.notify_error("Install this one from Reefora Hub — it downloads a file");
             return;
         }
         let name = if favorite.name.is_empty() {
@@ -81,10 +81,10 @@ impl App {
             favorite.name.clone()
         };
         let body = format!(
-            "App Hub saved this install:\n\n{}\n\nThis needs your administrator password{}.",
+            "Reefora Hub saved this install:\n\n{}\n\nThis needs your administrator password{}.",
             favorite.describe(),
             if favorite.channel == "hub" {
-                " (through App Hub)"
+                " (through Reefora Hub)"
             } else {
                 ""
             }
@@ -347,29 +347,12 @@ Your personal files are kept."
     /// Remove an entry from the Library (or from My Apps) — it does not
     /// uninstall anything. Quick local bookkeeping inside App Hub.
     pub fn library_remove(&mut self, id: &str, name: &str) {
-        let script = format!(
-            "import sys; sys.path.insert(0, \"/usr/lib/app-hub\"); \\
-             from app_hub import library; library.remove({id})",
-            id = serde_json::to_string(id).unwrap_or_else(|_| "\"\"".to_owned())
-        );
-        let result = std::process::Command::new("python3")
-            .args(["-Is", "-c", &script])
-            .stdin(std::process::Stdio::null())
-            .output();
-        match result {
-            Ok(out) if out.status.success() => {
+        match hub::remove_library_app(id) {
+            Ok(()) => {
                 self.notify(format!("{name} removed from the Library"));
                 self.hub_refresh();
             }
-            Ok(out) => {
-                let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-                self.notify_error(if err.is_empty() {
-                    format!("Could not remove {name} from the Library")
-                } else {
-                    err
-                });
-            }
-            Err(err) => self.notify_error(format!("Could not run App Hub: {err}")),
+            Err(err) => self.notify_error(err),
         }
     }
 }

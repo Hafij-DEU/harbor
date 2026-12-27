@@ -1,4 +1,4 @@
-"""PLANNER glass for GTK apps outside Harbor (App Hub, Draco, Astra, SysMic).
+"""PLANNER glass for GTK apps outside Harbor (Reefora Hub, Reefora Fetch, Astra, SysMic).
 
 Vendored copy: the master lives in ~/Music/apps/glass-theme/planner_glass.py;
 spec in PLANNER-SPEC.md beside it. Reads the shared glass files Harbor
@@ -64,7 +64,7 @@ DEFAULT = {"effect": "STRONG", "material": "GLASS", "style": "FROSTED", "opacity
            "lumina": "CALM", "lumina-colours": "AURORA", "lumina-colour": "#8b5cf6", "lumina-intensity": 70}
 OFF = dict(DEFAULT, effect="OFF", opacity=100)
 PLANNER_SPEC = dict(DEFAULT, style="PLANNER", opacity=100, glare=False, shadow=True)
-CHOICES = (("follow", "Follow Harbor Settings"), ("planner", "Lumina Glass"),
+CHOICES = (("follow", "Follow Reefora Settings"), ("planner", "Lumina Glass"),
            ("normal", "Normal"))
 # Old one-word file contents, still understood (any case).
 LEGACY = {"off": OFF,
@@ -85,7 +85,7 @@ def log(msg, once_key=None):
     print(f"planner_glass: {msg}", file=sys.stderr)
 
 
-# ---- 1. files: ~/.config/harbor/glass* (same chain as Harbor Settings) -------
+# ---- 1. files: ~/.config/harbor/glass* (same chain as Reefora Settings) -------
 
 def config_path(name):
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
@@ -652,7 +652,7 @@ class Look:
 
     def set_own(self, key, value):
         """Give this app its own Lumina values with one key changed (what
-        Harbor Settings' per-app scope writes too)."""
+        Reefora Settings' per-app scope writes too)."""
         own = scope_glass(self.app) or dict(self.spec)
         own["effect"] = own["effect"] if own["effect"] != "OFF" else "STRONG"
         own["style"] = "PLANNER"

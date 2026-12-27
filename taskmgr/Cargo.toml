@@ -1,6 +1,6 @@
 [package]
 name="harbor-taskmgr"
-version = "0.4.11"
+version = "0.4.12"
 edition="2024"
 default-run="harbor-taskmgr"
 
@@ -11,6 +11,8 @@ shlex="2"
 serde_json="1"
 libc="0.2"
 tempfile="3"
+ureq={version="3",default-features=false,features=["rustls"]}
+sha2="0.10"
 
 [profile.release]
 strip=true

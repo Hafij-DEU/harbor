@@ -1,4 +1,4 @@
-"""Harbor Files: the folder view (details table + icon grid).
+"""Reefora Files: the folder view (details table + icon grid).
 
 One FolderView shows a folder, the trash or search results. It loads
 asynchronously in batches, follows a Gio.FileMonitor, keeps folders first

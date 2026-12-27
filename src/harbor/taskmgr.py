@@ -1,4 +1,4 @@
-"""Harbor Task Manager: a Windows 11 style process and performance monitor."""
+"""Reefora Tasks: a Windows 11 style process and performance monitor."""
 
 import os
 import signal

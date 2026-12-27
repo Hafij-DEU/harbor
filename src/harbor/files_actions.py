@@ -1,4 +1,4 @@
-"""Harbor Files: 7-Zip commands and the extra context-menu commands.
+"""Reefora Files: 7-Zip commands and the extra context-menu commands.
 
 Every function takes the FilesWindow. Long work runs through win.ops._start
 (a worker thread with progress and a toast on error); dialogs are Adw.

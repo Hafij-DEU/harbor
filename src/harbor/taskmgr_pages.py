@@ -2074,7 +2074,7 @@ class BackgroundAppsPage(Page):
                 status,
             ))
 
-        # 2. Apps currently running in the system tray (MeshDrop, Draco, Claude, etc.)
+        # 2. Apps currently running in the system tray (Reefora Drop, Reefora Fetch, Claude, etc.)
         #    Remember them persistently so they still appear even when Not running.
         known = self._load_known()
         known_dirty = False

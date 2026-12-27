@@ -1,4 +1,4 @@
-"""Harbor Files: saved network locations (FTP, SFTP, SMB, WebDAV, NFS, AFP).
+"""Reefora Files: saved network locations (FTP, SFTP, SMB, WebDAV, NFS, AFP).
 
 Locations are opened through GIO/gvfs. Passwords are asked by
 Gtk.MountOperation and, when the user ticks "Remember", kept by the GNOME

@@ -1,4 +1,4 @@
-//! harbor-keyboardd: the root service behind Harbor Settings' Keyboard Manager.
+//! harbor-keyboardd: the root service behind Reefora Settings' Keyboard Manager.
 //!
 //! Read `src/keyboard/mod.rs` first for the big picture. This service:
 //! 1. opens every keyboard and reads its keys (one thread per keyboard;

@@ -21,7 +21,7 @@ pub struct FaceStatus {
 
 pub fn face_helper_path() -> Option<&'static str> {
     for p in [
-        "/usr/local/lib/win11-settings/harbor-face",
+        "/usr/local/lib/reefora-settings/harbor-face",
         "/usr/local/bin/harbor-face",
         "/usr/lib/fusion-desk-companion/harbor-face",
     ] {
@@ -54,11 +54,17 @@ pub fn face_pkexec(args: &[String]) -> Result<String, String> {
     for a in args {
         cmd.arg(a);
     }
-    let out = cmd.output().map_err(|e| format!("Could not run pkexec: {e}"))?;
+    let out = cmd
+        .output()
+        .map_err(|e| format!("Could not run pkexec: {e}"))?;
     let stdout = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
     if out.status.success() {
-        Ok(if stdout.is_empty() { "Done.".to_owned() } else { stdout })
+        Ok(if stdout.is_empty() {
+            "Done.".to_owned()
+        } else {
+            stdout
+        })
     } else {
         Err(if !stderr.is_empty() {
             stderr
@@ -71,35 +77,44 @@ pub fn face_pkexec(args: &[String]) -> Result<String, String> {
 }
 
 /// Make the login keyring open without a password (so it unlocks after Face
-/// Unlock). The password goes to the helper on stdin once; nothing is stored.
+/// Unlock). The password goes only to the keyring service, over D-Bus;
+/// nothing is stored.
 pub fn keyring_blank(password: &str) -> Result<(), String> {
-    use std::io::Write;
-    use std::process::Stdio;
-    let bin = "/usr/local/lib/win11-settings/harbor-keyring-blank";
-    if !Path::new(bin).exists() {
-        return Err("The keyring helper is not installed.".to_owned());
+    use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
+    const NAME: &str = "org.freedesktop.secrets";
+    const PATH: &str = "/org/freedesktop/secrets";
+    if password.is_empty() {
+        return Err("Enter your current login password.".to_owned());
     }
-    let mut child = Command::new(bin)
-        .arg("blank")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("Could not start the keyring helper: {e}"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(password.as_bytes());
-    }
-    let out = child
-        .wait_with_output()
-        .map_err(|e| format!("Keyring helper failed: {e}"))?;
-    if out.status.success() {
+    let change = || -> zbus::Result<()> {
+        let bus = zbus::blocking::connection::Builder::session()?
+            .method_timeout(std::time::Duration::from_secs(30))
+            .build()?;
+        let reply = bus.call_method(
+            Some(NAME),
+            PATH,
+            Some("org.freedesktop.Secret.Service"),
+            "OpenSession",
+            &("plain", Value::from("")),
+        )?;
+        let (_, session): (OwnedValue, OwnedObjectPath) = reply.body().deserialize()?;
+        let login = ObjectPath::try_from("/org/freedesktop/secrets/collection/login")?;
+        let none: &[u8] = &[];
+        let secret = |value| (&session, none, value, "text/plain");
+        bus.call_method(
+            Some(NAME),
+            PATH,
+            Some("org.gnome.keyring.InternalUnsupportedGuiltRiddenInterface"),
+            "ChangeWithMasterPassword",
+            &(login, secret(password.as_bytes()), secret(none)),
+        )?;
         Ok(())
-    } else {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-        Err(if err.is_empty() {
-            "Could not change the keyring.".to_owned()
-        } else {
-            err
-        })
-    }
+    };
+    change().map_err(|e| {
+        let text = match &e {
+            zbus::Error::MethodError(_, Some(text), _) => text.clone(),
+            e => e.to_string(),
+        };
+        format!("Could not change the keyring: {text}")
+    })
 }

@@ -1,4 +1,4 @@
-"""Harbor Files: modern Windows 11-style transfer progress window with live speed graph."""
+"""Reefora Files: modern Windows 11-style transfer progress window with live speed graph."""
 
 import os
 

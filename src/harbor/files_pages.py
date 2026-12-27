@@ -1,4 +1,4 @@
-"""Harbor Files: Home and This PC pages, the details pane, Properties and
+"""Reefora Files: Home and This PC pages, the details pane, Properties and
 the "Open with" app picker."""
 
 import os

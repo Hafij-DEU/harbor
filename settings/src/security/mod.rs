@@ -1,11 +1,14 @@
 //! Privacy & security > Security pages: overview, firmware updates, camera
 //! access, network access (with OpenSnitch for deb apps) and a local ClamAV
-//! virus scan. All system work runs through `bridge.py`
-//! (`python3 -I -c BRIDGE MODE ...`); root work goes through pkexec and the
-//! bridge accepts only its fixed list of operations. Nothing leaves the PC.
+//! virus scan. `backend.rs` reads the data and does the user's actions,
+//! `root.rs` the administrator ones (a fixed list, through pkexec), both in a
+//! helper process of this app (`native`). Nothing leaves the PC.
 //!
 //! Every action carries a risk colour (green safe, orange warning, red
 //! critical) with the reason, like the Advanced settings tweaks.
+
+pub mod backend;
+pub mod root;
 
 use std::io::BufRead;
 use std::process::{Command, Stdio};
@@ -19,8 +22,6 @@ use crate::app::{App, Detail, Page, View, SECURITY_PAGES, TWEAK_GROUPS};
 use crate::icons::Icon;
 use crate::theme::regular;
 use crate::widgets::{self, Right};
-
-const BRIDGE: &str = include_str!("bridge.py");
 
 #[derive(Default)]
 struct Sec {
@@ -38,18 +39,8 @@ struct Sec {
 type State = Arc<Mutex<Sec>>;
 
 fn cmd(root: bool, args: &[String]) -> Command {
-    let mut c = if root {
-        let mut c = Command::new("pkexec");
-        c.arg("python3");
-        c
-    } else {
-        Command::new("python3")
-    };
-    c.args(["-I", "-c", BRIDGE]);
-    if root {
-        c.arg("root");
-    }
-    c.args(args).stdin(Stdio::null());
+    let mut c = crate::native::helper(if root { "security-root" } else { "security" });
+    c.args(args);
     c
 }
 
@@ -64,15 +55,10 @@ fn load(state: &State, ctx: &egui::Context, mode: &str, args: &[&str]) {
     }
     crate::advanced::LOADING.store(true, std::sync::atomic::Ordering::Relaxed);
     let (state, ctx) = (state.clone(), ctx.clone());
-    let args: Vec<String> = std::iter::once(mode.to_owned())
-        .chain(args.iter().map(|s| s.to_string()))
-        .collect();
+    let mode = mode.to_owned();
+    let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     std::thread::spawn(move || {
-        let out = cmd(false, &args).output();
-        let v = out
-            .ok()
-            .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok())
-            .unwrap_or(Value::Null);
+        let v = backend::read(&mode, &args);
         let mut st = state.lock().unwrap();
         st.data.insert(key, v);
         st.loading -= 1;
@@ -1096,7 +1082,7 @@ pub(crate) fn reset_to_ubuntu(ui: &Ui, i: u8) {
         for (root, args) in steps {
             match cmd(root, &args).output() {
                 Ok(o) if o.status.success() => {}
-                Ok(o) => log.push(String::from_utf8_lossy(&o.stderr).trim().to_owned()),
+                Ok(o) => log.push(String::from_utf8_lossy(&o.stdout).trim().to_owned()),
                 Err(e) => log.push(e.to_string()),
             }
         }

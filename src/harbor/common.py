@@ -45,7 +45,7 @@ PALETTES = {
         shadow="rgba(0,0,0,0.10)", heat1="rgba(255,210,0,0.16)", heat2="rgba(255,170,0,0.28)",
         heat3="rgba(255,110,40,0.36)",
     ),
-    # "System" look (Harbor Files > Options > Style): every colour comes from
+    # "System" look (Reefora Files > Options > Style): every colour comes from
     # the libadwaita / system theme, Harbor keeps only its layout.
     "system": dict(
         window="var(--window-bg-color)", sidebar="var(--sidebar-bg-color)",
@@ -139,13 +139,13 @@ columnview.hb-table > header > button { background: transparent; border: none; b
 # ------------------------------------------------------------------ glass
 
 # Glass shared by every Harbor app and Fusion Desk. The values are Fusion
-# Desk's glass-* settings. Harbor Settings > Personalisation writes them to
+# Desk's glass-* settings. Reefora Settings > Personalisation writes them to
 # ~/.config/harbor/: "glass" (all Harbor apps, or "global" = follow Fusion
 # Desk), "glass-files" / "glass-taskmgr" / "glass-settings" (one app, or
 # "harbor" = follow all Harbor apps) and "glass-global" (a copy of the
 # desktop values, used when Fusion Desk is not installed).
 # The file, parse and resolve layers live in planner_glass.py (shared with
-# App Hub, Astra and SysMic); these names are kept for Harbor's own code.
+# Reefora Hub, Astra and SysMic); these names are kept for Harbor's own code.
 FUSION_SCHEMA, FUSION_UUID = pg.FUSION_SCHEMA, pg.FUSION_UUID
 GLASS_STRENGTHS = pg.STRENGTHS        # percent, 0-200, 100 = normal
 GLASS_KEYS = pg.KEYS
@@ -192,7 +192,7 @@ def _planner_backdrop(dark, alpha=1.0):
 GLASS_DEFAULT = pg.DEFAULT
 GLASS_OFF = pg.OFF
 # An app's own quick choice (Files > Options, Task Manager > Settings);
-# "custom" means Harbor Settings gave it its own full set of values.
+# "custom" means Reefora Settings gave it its own full set of values.
 GLASS_APP_CHOICES = ("harbor", "off", "soft", "strong", "planner", "custom")
 GLASS_APP_LABELS = (("harbor", "Same as global"), ("off", "Off"), ("soft", "Soft"),
                     ("strong", "Strong"), ("planner", "Lumina Glass"),
@@ -644,7 +644,7 @@ class _Theme:
         return app_glass_choice(self.app) if self.app else "harbor"
 
     def watch_glass(self):
-        """Reload when Harbor Settings or Fusion Desk change the glass."""
+        """Reload when Reefora Settings or Fusion Desk change the glass."""
         if self._monitors or self.app is None:
             return
         for name in ("glass", "glass-global", "glass-" + self.app):

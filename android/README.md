@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="app/src/main/res/drawable-nodpi/ic_launcher_art.png" width="88" alt="Harbor Files for Android icon">
+<img src="app/src/main/res/drawable-nodpi/ic_launcher_art.png" width="88" alt="Reefora Files for Android icon">
 
 # Reefora Files for Android
 
@@ -27,8 +27,8 @@ Package `com.hafij.harborfiles`. Styled after the Xiaomi file manager; tablets g
 | **Connect** | Start an FTP server on the phone, open a Harbor PC share, or open any FTP server. |
 
 - **FTP server**: user `harbor` and a 6-digit PIN, a QR code that carries the PIN, optional read-only mode and an idle stop. The notification has **Show QR** and **Stop**.
-- **PC link**: scan the QR code of a [Harbor Files share](../docs/files.md#share-over-wi-fi), or type the address and PIN. The PC can also [scan the phone](../docs/files.md#scan-phone-qr).
-- **Send** through MeshDrop when it is installed, or through any other app.
+- **PC link**: scan the QR code of a [Reefora Files share](../docs/files.md#share-over-wi-fi), or type the address and PIN. The PC can also [scan the phone](../docs/files.md#scan-phone-qr).
+- **Send** through Reefora Drop when it is installed, or through any other app.
 - **Settings**: hidden and system folders, screenshots in Recent, Recently deleted keep time, theme, accent colour and server port.
 
 ## Build and test

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Harbor Settings > Keyboard: the only way Settings changes root state.
+# Reefora Settings > Keyboard: the only way Settings changes root state.
 # Run through pkexec (polkit action io.github.hafij_deu.Harbor.Keyboard.apply).
 #
 #   harbor-keyboard-apply save                  config on stdin -> /etc/harbor/keyboard.conf,

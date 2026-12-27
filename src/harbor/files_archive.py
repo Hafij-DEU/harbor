@@ -1,4 +1,4 @@
-"""Harbor Files: 7-Zip integration (no widgets).
+"""Reefora Files: 7-Zip integration (no widgets).
 
 Builds 7z argument lists, parses its output and runs it in a worker
 thread. Rules:

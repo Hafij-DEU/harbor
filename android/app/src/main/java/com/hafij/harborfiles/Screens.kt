@@ -607,9 +607,9 @@ fun SettingsScreen(state: AppState) {
             Card {
                 ChipRow("Videos over 5 MB, music over 50 MB", listOf(0 to "Ask", 1 to "Stream", 2 to "Download"), p.remoteMedia) { p.remoteMedia = it }
             }
-            Section("MeshDrop")
+            Section("Reefora Drop")
             Card {
-                SwitchRow("Show MeshDrop in Send", if (meshdropInstalled(state.ctx)) "MeshDrop is installed" else "MeshDrop isn't installed", p.meshdrop) { p.meshdrop = it }
+                SwitchRow("Show Reefora Drop in Send", if (meshdropInstalled(state.ctx)) "Reefora Drop is installed" else "Reefora Drop isn't installed", p.meshdrop) { p.meshdrop = it }
             }
             Section("Privacy")
             Card {
@@ -760,7 +760,7 @@ fun ConnectScreen(state: AppState) {
         ) { r ->
             val u = r.data?.data
             if (u != null && u.host == "127.0.0.1") openMeshDrop(state, u)
-            else state.toast("MeshDrop did not allow it, or is not running")
+            else state.toast("Reefora Drop did not allow it, or is not running")
         }
         if (meshdrop && state.prefs.servers.none { it.id == MESHDROP_ID }) {
             Card {
@@ -769,7 +769,7 @@ fun ConnectScreen(state: AppState) {
                         try {
                             askMeshDrop.launch(android.content.Intent("io.github.hafijbge.meshdrop.action.DEVICE_FILES"))
                         } catch (e: android.content.ActivityNotFoundException) {
-                            state.toast("Update MeshDrop to open your devices from here")
+                            state.toast("Update Reefora Drop to open your devices from here")
                         }
                     }.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -779,7 +779,7 @@ fun ConnectScreen(state: AppState) {
                     }
                     Spacer(Modifier.width(18.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("My devices (MeshDrop)")
+                        Text("My devices (Reefora Drop)")
                         Text("Your paired PCs and phones, no code needed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -836,7 +836,7 @@ const val MESHDROP_ID = "meshdrop"
 fun openMeshDrop(state: AppState, uri: android.net.Uri, title: String? = null) {
     val segs = uri.pathSegments
     if (segs.isEmpty()) return
-    val s = Server(MESHDROP_ID, "dav", "My devices (MeshDrop)", "127.0.0.1", if (uri.port > 0) uri.port else 47820, "harbor", "/${segs[0]}/")
+    val s = Server(MESHDROP_ID, "dav", "My devices (Reefora Drop)", "127.0.0.1", if (uri.port > 0) uri.port else 47820, "harbor", "/${segs[0]}/")
     state.prefs.saveServer(s)
     val fs = fsFor(s, "")
     val sub = segs.drop(1)

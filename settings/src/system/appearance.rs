@@ -104,7 +104,7 @@ pub(crate) fn design_path() -> Option<std::path::PathBuf> {
                 .ok()
                 .map(|h| std::path::PathBuf::from(h).join(".config"))
         })?;
-    Some(base.join("win11-settings").join("ui"))
+    Some(base.join("reefora-settings").join("ui"))
 }
 
 /// `~/.config/harbor/<name>`: settings shared by every Harbor app.
@@ -125,7 +125,7 @@ pub(crate) fn write_config(path: Option<PathBuf>, text: &str) -> bool {
         .and_then(|_| fs::write(&tmp, text))
         .and_then(|_| fs::rename(&tmp, &path));
     if let Err(e) = &result {
-        eprintln!("harbor-settings: cannot write {}: {e}", path.display());
+        eprintln!("reefora-settings: cannot write {}: {e}", path.display());
         let _ = fs::remove_file(&tmp);
     }
     result.is_ok()
@@ -147,10 +147,11 @@ pub enum GlassScope {
     SysMic,
     Extendo,
     AndroidDesk,
+    Pdf,
 }
 
 impl GlassScope {
-    pub const ALL: [GlassScope; 11] = [
+    pub const ALL: [GlassScope; 12] = [
         GlassScope::Global,
         GlassScope::Harbor,
         GlassScope::Settings,
@@ -162,7 +163,43 @@ impl GlassScope {
         GlassScope::SysMic,
         GlassScope::Extendo,
         GlassScope::AndroidDesk,
+        GlassScope::Pdf,
     ];
+
+    /// The apps offered under "Per app": those that read their file. Reefora
+    /// Files and Reefora Fetch have themes of their own; Extendo and Android
+    /// Desk are part of Reefora Drop now.
+    pub const APPS: [GlassScope; 6] = [
+        GlassScope::Settings,
+        GlassScope::TaskManager,
+        GlassScope::AppHub,
+        GlassScope::Astra,
+        GlassScope::SysMic,
+        GlassScope::Pdf,
+    ];
+
+    /// Paints with every glass value (material, glare, shadow, strengths).
+    pub fn full(self) -> bool {
+        matches!(self, GlassScope::Global | GlassScope::Settings)
+    }
+
+    /// Paints the other glass styles too, not only Lumina Glass.
+    pub fn styles(self) -> bool {
+        self.full() || matches!(self, GlassScope::TaskManager | GlassScope::Astra)
+    }
+
+    /// Has the Lumina style and colours. Reefora Tasks uses the accent colour.
+    pub fn lumina(self) -> bool {
+        self != GlassScope::TaskManager
+    }
+
+    pub fn opacity(self) -> bool {
+        self.full() || matches!(self, GlassScope::AppHub | GlassScope::Astra)
+    }
+
+    pub fn rim(self) -> bool {
+        self.full() || self == GlassScope::Astra
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -171,12 +208,13 @@ impl GlassScope {
             GlassScope::Settings => "Settings",
             GlassScope::Files => "Files",
             GlassScope::TaskManager => "Tasks",
-            GlassScope::AppHub => "App Hub",
-            GlassScope::Draco => "Draco",
-            GlassScope::Astra => "Astra Player",
+            GlassScope::AppHub => "Hub",
+            GlassScope::Draco => "Fetch",
+            GlassScope::Astra => "Player",
             GlassScope::SysMic => "SysMic Recorder",
             GlassScope::Extendo => "Extendo",
             GlassScope::AndroidDesk => "Android Desk",
+            GlassScope::Pdf => "PDF",
         }
     }
 
@@ -204,6 +242,7 @@ impl GlassScope {
             GlassScope::SysMic => "glass-sysmic",
             GlassScope::Extendo => "glass-extendo",
             GlassScope::AndroidDesk => "glass-android-desk",
+            GlassScope::Pdf => "glass-inkwell-pdf",
         }
     }
 }
@@ -229,11 +268,11 @@ pub fn scope_glass(scope: GlassScope) -> Option<crate::theme::Glass> {
     }
     let (glass, ignored, used) = Glass::parse_checked(text);
     for line in &ignored {
-        eprintln!("harbor-settings: {}: ignored line {line:?}", scope.file());
+        eprintln!("reefora-settings: {}: ignored line {line:?}", scope.file());
     }
     if !used {
         eprintln!(
-            "harbor-settings: {} has no usable line: following Global",
+            "reefora-settings: {} has no usable line: following Global",
             scope.file()
         );
         return None;
@@ -331,10 +370,10 @@ pub fn resolve_from(
     }
 }
 
-/// The glass this app paints with. `WIN11_SETTINGS_GLASS` (`off`, `glossy`,
+/// The glass this app paints with. `REEFORA_SETTINGS_GLASS` (`off`, `glossy`,
 /// `liquid` or `key=value,...`) overrides it for screenshot runs.
 pub fn effective_glass() -> crate::theme::Glass {
-    if let Ok(v) = std::env::var("WIN11_SETTINGS_GLASS") {
+    if let Ok(v) = std::env::var("REEFORA_SETTINGS_GLASS") {
         return crate::theme::Glass::from_text(&v);
     }
     resolve_from(GlassScope::Settings, scope_glass)
@@ -342,18 +381,18 @@ pub fn effective_glass() -> crate::theme::Glass {
 
 /// Whether the Settings window opens see-through. By default it is solid,
 /// like Craft Suite, so GNOME draws its border and shadow and the cards
-/// carry the glass. `WIN11_SETTINGS_SEE_THROUGH=1` opens it see-through
+/// carry the glass. `REEFORA_SETTINGS_SEE_THROUGH=1` opens it see-through
 /// when the glass asks for it and Fusion Desk blurs what is behind.
 pub fn glass_window() -> bool {
-    std::env::var("WIN11_SETTINGS_SEE_THROUGH").is_ok_and(|v| v != "0")
+    std::env::var("REEFORA_SETTINGS_SEE_THROUGH").is_ok_and(|v| v != "0")
         && effective_glass().see_through()
         && crate::desktop::fusion_blurs_windows()
 }
 
 /// Whether the Windows 10 home cards list their pages. On unless turned off;
-/// `WIN11_SETTINGS_HOME_LINKS=0|1` overrides it for screenshot runs.
+/// `REEFORA_SETTINGS_HOME_LINKS=0|1` overrides it for screenshot runs.
 pub fn saved_home_links() -> bool {
-    if let Ok(value) = std::env::var("WIN11_SETTINGS_HOME_LINKS") {
+    if let Ok(value) = std::env::var("REEFORA_SETTINGS_HOME_LINKS") {
         return value != "0";
     }
     design_path()
@@ -363,7 +402,7 @@ pub fn saved_home_links() -> bool {
 }
 
 pub fn save_home_links(on: bool) {
-    if std::env::var("WIN11_SETTINGS_HOME_LINKS").is_ok() {
+    if std::env::var("REEFORA_SETTINGS_HOME_LINKS").is_ok() {
         return;
     }
     let Some(path) = design_path().map(|p| p.with_file_name("home-links")) else {
@@ -388,7 +427,7 @@ pub fn saved_recent() -> Vec<crate::app::View> {
 }
 
 pub fn save_recent(views: &[crate::app::View]) {
-    if std::env::var("WIN11_SETTINGS_VIEW").is_ok() {
+    if std::env::var("REEFORA_SETTINGS_VIEW").is_ok() {
         return; // screenshot and test runs leave the list alone
     }
     let Some(path) = design_path().map(|p| p.with_file_name("recent")) else {
@@ -405,10 +444,10 @@ pub fn save_recent(views: &[crate::app::View]) {
     let _ = fs::write(path, text);
 }
 
-/// Accent or Colourful icons. `WIN11_SETTINGS_LOOK=accent|colourful`
+/// Accent or Colourful icons. `REEFORA_SETTINGS_LOOK=accent|colourful`
 /// overrides it for screenshot runs.
 pub fn saved_look() -> crate::theme::Look {
-    if let Some(look) = std::env::var("WIN11_SETTINGS_LOOK")
+    if let Some(look) = std::env::var("REEFORA_SETTINGS_LOOK")
         .ok()
         .and_then(|v| crate::theme::Look::from_key(&v))
     {
@@ -421,7 +460,7 @@ pub fn saved_look() -> crate::theme::Look {
 }
 
 pub fn save_look(look: crate::theme::Look) {
-    if std::env::var("WIN11_SETTINGS_LOOK").is_ok() {
+    if std::env::var("REEFORA_SETTINGS_LOOK").is_ok() {
         return;
     }
     let Some(path) = design_path().map(|p| p.with_file_name("look")) else {
@@ -433,10 +472,10 @@ pub fn save_look(look: crate::theme::Look) {
     let _ = fs::write(path, look.key());
 }
 
-/// The interface design chosen in Personalisation. `WIN11_SETTINGS_UI`
+/// The interface design chosen in Personalisation. `REEFORA_SETTINGS_UI`
 /// overrides the saved choice (used by the screenshot and test runs).
 pub fn saved_design() -> Option<crate::theme::Design> {
-    if let Ok(value) = std::env::var("WIN11_SETTINGS_UI") {
+    if let Ok(value) = std::env::var("REEFORA_SETTINGS_UI") {
         if let Some(design) = crate::theme::Design::from_key(&value) {
             return Some(design);
         }
@@ -448,7 +487,7 @@ pub fn saved_design() -> Option<crate::theme::Design> {
 /// Remember the interface design. The environment override is a test hook, so
 /// it is deliberately not written back.
 pub fn save_design(design: crate::theme::Design) {
-    if std::env::var("WIN11_SETTINGS_UI").is_ok() {
+    if std::env::var("REEFORA_SETTINGS_UI").is_ok() {
         return;
     }
     let Some(path) = design_path() else { return };

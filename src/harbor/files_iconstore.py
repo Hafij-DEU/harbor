@@ -1,4 +1,4 @@
-"""Harbor Files: where a custom folder icon lives, and how it is kept safe.
+"""Reefora Files: where a custom folder icon lives, and how it is kept safe.
 
 Two places, picked in Customize folder > "Show this icon in":
 
@@ -303,7 +303,7 @@ def import_picture(src, root=None):
     try:
         st = os.stat(src)
     except OSError:
-        raise ValueError("Harbor Files can't read that picture")
+        raise ValueError("Reefora Files can't read that picture")
     if not stat.S_ISREG(st.st_mode):
         raise ValueError("That is not a picture file")
     if st.st_size == 0 or st.st_size > PICTURE_MAX:
@@ -329,13 +329,13 @@ def import_picture(src, root=None):
     except GLib.Error:
         pix = None
     if pix is None:
-        raise ValueError("Harbor Files can't read that picture")
+        raise ValueError("Reefora Files can't read that picture")
     try:
         ok, png = pix.save_to_bufferv("png", [], [])
     except GLib.Error:
         ok = False
     if not ok:
-        raise ValueError("Harbor Files can't convert that picture")
+        raise ValueError("Reefora Files can't convert that picture")
     return _write_unique(bytes(png), ".png", root or icons_dir())
 
 

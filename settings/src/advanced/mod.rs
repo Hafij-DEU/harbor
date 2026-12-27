@@ -1,19 +1,23 @@
 //! Advanced settings (own left-menu page: Glint's system tweaks) and
 //! Network & internet > Advanced network settings (DNS).
 //!
-//! The catalogue and the root work come from Glint (`glint_core.py`,
-//! `tweak_helper.py`, copied here) through `bridge.py`, which runs as
-//! `python3 -I -c BRIDGE CORE HELPER MODE ...`; root tweaks go through one
-//! pkexec prompt and the bridge accepts only catalogue operations.
+//! `catalog.rs` holds the tweaks (they came from Glint), `tweaks.rs` reads and
+//! changes them, `dns.rs` is the DNS part. Changes run as a helper process of
+//! this app (`native`); root tweaks go through one pkexec prompt and only
+//! catalogue operations are accepted.
 //! Page state lives in egui memory, so `App` needs no new fields.
 
-use std::process::{Command, Stdio};
+mod catalog;
+mod dns;
+pub mod tweaks;
+
 use std::sync::{Arc, Mutex};
 
 use eframe::egui::{self, Id, Ui};
 
 use crate::app::App;
 use crate::icons::Icon;
+use crate::native;
 use crate::theme::{regular, Palette};
 use crate::widgets::{self, Right};
 
@@ -24,29 +28,16 @@ fn loading(on: bool) {
     LOADING.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
-const BRIDGE: &str = include_str!("bridge.py");
-const CORE: &str = include_str!("glint_core.py");
-const HELPER: &str = include_str!("tweak_helper.py");
-
-fn bridge(prefix: &[&str], args: &[String]) -> Command {
-    let mut cmd = Command::new(prefix[0]);
-    cmd.args(&prefix[1..])
-        .args(["python3", "-I", "-c", BRIDGE, CORE, HELPER])
-        .args(args)
-        .stdin(Stdio::null());
-    cmd
-}
-
-/// Run the bridge, returning (success, stdout+stderr).
-fn run(prefix: &[&str], args: &[String]) -> (bool, String) {
-    match bridge(prefix, args).output() {
-        Ok(o) => {
-            let mut text = String::from_utf8_lossy(&o.stdout).into_owned();
-            text.push_str(&String::from_utf8_lossy(&o.stderr));
-            (o.status.success(), text)
-        }
-        Err(e) => (false, format!("could not start python3: {e}")),
-    }
+/// Run a helper area, returning (success, output).
+fn run(area: &str, ops: &[String]) -> (bool, String) {
+    let mut cmd = native::helper(area);
+    cmd.args(ops);
+    let mut text = String::new();
+    let code = native::stream(cmd, |line| {
+        text += line;
+        text.push('\n');
+    });
+    (code == 0, text)
 }
 
 pub(crate) fn shared<T: Default + Send + 'static>(ui: &Ui, key: &str) -> Arc<Mutex<T>> {
@@ -86,80 +77,48 @@ pub(crate) fn log_card(ui: &mut Ui, pal: &Palette, log: &[String]) {
 
 // ---------------------------------------------------------------- tweaks
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Tweak {
-    id: String,
-    cat: String,
-    title: String,
-    desc: String,
-    risk: String,
-    why: String,
-    rec: bool,
-    root: bool,
+    /// What the catalogue says about it.
+    of: &'static catalog::Tweak,
     applied: bool,
     want: bool,
+}
+
+impl std::ops::Deref for Tweak {
+    type Target = catalog::Tweak;
+
+    fn deref(&self) -> &catalog::Tweak {
+        self.of
+    }
 }
 
 #[derive(Default)]
 struct TweakState {
     started: bool,
     busy: bool,
-    error: Option<String>,
-    cats: Vec<(String, String, String)>,
     tweaks: Vec<Tweak>,
     log: Vec<String>,
     /// Apply was pressed with a critical tweak turning on: ask once more.
     confirm: bool,
 }
 
-fn s(v: &serde_json::Value, k: &str) -> String {
-    v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_owned()
-}
-
-fn b(v: &serde_json::Value, k: &str) -> bool {
-    v.get(k).and_then(|x| x.as_bool()).unwrap_or(false)
-}
-
 fn load_tweaks(state: Arc<Mutex<TweakState>>, ctx: egui::Context) {
     state.lock().unwrap().busy = true;
     loading(true);
     std::thread::spawn(move || {
-        let (ok, text) = run(&["env"], &["tweaks".to_owned()]);
+        let found = tweaks::read();
         loading(false);
-        let parsed = serde_json::from_str::<serde_json::Value>(text.trim()).ok();
         let mut st = state.lock().unwrap();
         st.busy = false;
-        match (ok, parsed) {
-            (true, Some(v)) => {
-                st.error = None;
-                st.cats = v["cats"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default()
-                    .iter()
-                    .map(|c| (s(c, "id"), s(c, "title"), s(c, "desc")))
-                    .collect();
-                st.tweaks = v["tweaks"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default()
-                    .iter()
-                    .map(|t| Tweak {
-                        id: s(t, "id"),
-                        cat: s(t, "cat"),
-                        title: s(t, "title"),
-                        desc: s(t, "desc"),
-                        risk: s(t, "risk"),
-                        why: s(t, "why"),
-                        rec: b(t, "rec"),
-                        root: b(t, "root"),
-                        applied: b(t, "applied"),
-                        want: b(t, "applied"),
-                    })
-                    .collect();
-            }
-            _ => st.error = Some(format!("Could not read the tweaks: {}", text.trim())),
-        }
+        st.tweaks = found
+            .into_iter()
+            .map(|(of, applied)| Tweak {
+                of,
+                applied,
+                want: applied,
+            })
+            .collect();
         ctx.request_repaint();
     });
 }
@@ -169,10 +128,10 @@ fn apply_tweaks(state: Arc<Mutex<TweakState>>, ctx: egui::Context) {
         let mut st = state.lock().unwrap();
         st.busy = true;
         st.log.clear();
-        let mut user = vec!["user".to_owned()];
-        let mut root = vec!["root".to_owned()];
+        let mut user = Vec::new();
+        let mut root = Vec::new();
         for t in st.tweaks.iter().filter(|t| t.want != t.applied) {
-            if t.root {
+            if t.root() {
                 let verb = if t.want {
                     "tweak-apply"
                 } else {
@@ -189,14 +148,14 @@ fn apply_tweaks(state: Arc<Mutex<TweakState>>, ctx: egui::Context) {
     std::thread::spawn(move || {
         let mut log = Vec::new();
         let mut ok = true;
-        if user.len() > 1 {
-            let (good, text) = run(&["env"], &user);
+        if !user.is_empty() {
+            let (good, text) = run("tweaks", &user);
             ok &= good;
             log.extend(text.lines().map(str::to_owned));
         }
-        if root.len() > 1 {
+        if !root.is_empty() {
             log.push("Asking for administrator rights…".to_owned());
-            let (good, text) = run(&["pkexec"], &root);
+            let (good, text) = run("tweaks-root", &root);
             ok &= good;
             log.extend(text.lines().map(str::to_owned));
         }
@@ -336,11 +295,7 @@ pub fn advanced_group(app: &mut App, ui: &mut Ui, group: Option<u8>) {
         ui.add_space(10.0);
     }
 
-    if let Some(err) = st.error.clone() {
-        widgets::card(ui, &pal, |ui| widgets::empty_note(ui, &pal, &err));
-    }
-    let cats = st.cats.clone();
-    if wanted.is_none() && st.error.is_none() {
+    if wanted.is_none() {
         // Overview: one row per group instead of every switch at once.
         widgets::section_label(ui, &pal, "Groups");
         widgets::card(ui, &pal, |ui| {
@@ -356,10 +311,10 @@ pub fn advanced_group(app: &mut App, ui: &mut Ui, group: Option<u8>) {
                 first = false;
                 let on = rows.iter().filter(|t| t.applied).count();
                 let pending = rows.iter().filter(|t| t.want != t.applied).count();
-                let desc = cats
+                let desc = catalog::CATS
                     .iter()
                     .find(|c| c.0 == g.0)
-                    .map_or(String::new(), |c| c.2.clone());
+                    .map_or("", |c| c.2);
                 let mut sub = format!("{desc} · {on} of {} on", rows.len());
                 if pending > 0 {
                     sub = format!("{sub} · {pending} not applied yet");
@@ -388,17 +343,16 @@ pub fn advanced_group(app: &mut App, ui: &mut Ui, group: Option<u8>) {
             }
         });
     }
-    for (cid, title, desc) in &cats {
-        if wanted.map(|g| g.0) != Some(cid.as_str()) {
+    for (cid, _, desc) in catalog::CATS {
+        if wanted.map(|g| g.0) != Some(*cid) {
             continue;
         }
         let idx: Vec<usize> = (0..st.tweaks.len())
-            .filter(|&i| &st.tweaks[i].cat == cid)
+            .filter(|&i| st.tweaks[i].cat == *cid)
             .collect();
         if idx.is_empty() {
             continue;
         }
-        let _ = title;
         faint(ui, &pal, desc);
         ui.add_space(4.0);
         widgets::card(ui, &pal, |ui| {
@@ -407,12 +361,12 @@ pub fn advanced_group(app: &mut App, ui: &mut Ui, group: Option<u8>) {
                     widgets::divider(ui, &pal);
                 }
                 let t = &mut st.tweaks[i];
-                let mut sub = t.desc.clone();
+                let mut sub = t.desc.to_owned();
                 let mut tags = Vec::new();
                 if t.rec {
                     tags.push("recommended");
                 }
-                if t.root {
+                if t.root() {
                     tags.push("admin");
                 }
                 if t.want != t.applied {
@@ -421,16 +375,15 @@ pub fn advanced_group(app: &mut App, ui: &mut Ui, group: Option<u8>) {
                 if !tags.is_empty() {
                     sub = format!("{sub} · {}", tags.join(" · "));
                 }
-                let title = t.title.clone();
-                let (risk, why) = (t.risk.clone(), t.why.clone());
+                let of = t.of;
                 widgets::risk_row(
                     ui,
                     &pal,
                     None,
-                    &title,
+                    of.title,
                     &sub,
-                    &risk,
-                    &why,
+                    of.risk,
+                    of.why,
                     Right::Switch(&mut t.want),
                 );
             }
@@ -452,94 +405,82 @@ pub fn advanced_group(app: &mut App, ui: &mut Ui, group: Option<u8>) {
 
 // ---------------------------------------------------------------- DNS
 
-#[derive(Clone, Default)]
-struct Preset {
-    id: String,
-    title: String,
-    desc: String,
-    servers: Vec<String>,
-}
-
 #[derive(Default)]
 struct DnsState {
     started: bool,
     busy: bool,
-    conn: Option<(String, String, String)>,
+    conn: Option<dns::Connection>,
     current: Vec<String>,
-    presets: Vec<Preset>,
     latency: std::collections::HashMap<String, Option<f64>>,
     custom: String,
     log: Vec<String>,
 }
 
-fn str_vec(v: &serde_json::Value) -> Vec<String> {
-    v.as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
+/// What a button on the DNS page starts.
+enum DnsJob {
+    /// Use these servers on the connection (none: automatic).
+    Set(String, Vec<String>),
+    /// Time the first server of every preset.
+    Test,
+    Flush,
+    Reload,
 }
 
 fn load_dns(state: Arc<Mutex<DnsState>>, ctx: egui::Context) {
     state.lock().unwrap().busy = true;
     loading(true);
     std::thread::spawn(move || {
-        let (ok, text) = run(&["env"], &["dns-info".to_owned()]);
+        let (conn, current) = (dns::active_connection(), dns::current());
         loading(false);
         let mut st = state.lock().unwrap();
         st.busy = false;
-        match serde_json::from_str::<serde_json::Value>(text.trim()) {
-            Ok(v) if ok => {
-                let c = str_vec(&v["conn"]);
-                st.conn = (c.len() == 3).then(|| (c[0].clone(), c[1].clone(), c[2].clone()));
-                st.current = str_vec(&v["current"]);
-                st.presets = v["presets"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default()
-                    .iter()
-                    .map(|p| Preset {
-                        id: s(p, "id"),
-                        title: s(p, "title"),
-                        desc: s(p, "desc"),
-                        servers: str_vec(&p["servers"]),
-                    })
-                    .collect();
-            }
-            _ => st.log = vec![format!("Could not read DNS settings: {}", text.trim())],
-        }
+        st.conn = conn;
+        st.current = current;
         ctx.request_repaint();
     });
 }
 
-fn dns_job(state: Arc<Mutex<DnsState>>, ctx: egui::Context, args: Vec<String>, reload: bool) {
+fn dns_job(state: Arc<Mutex<DnsState>>, ctx: egui::Context, job: DnsJob) {
     state.lock().unwrap().busy = true;
     std::thread::spawn(move || {
-        let (ok, text) = run(&["env"], &args);
-        {
+        let finish = |mut log: Vec<String>, ok: bool| {
+            log.push(if ok { "Done." } else { "Failed." }.to_owned());
             let mut st = state.lock().unwrap();
+            st.log = log;
             st.busy = false;
-            if args[0] == "dns-test" {
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(text.trim()) {
-                    if let Some(map) = v.as_object() {
-                        for (k, ms) in map {
-                            st.latency.insert(k.clone(), ms.as_f64());
-                        }
-                    }
-                }
-            } else {
-                let mut log: Vec<String> = text.lines().map(str::to_owned).collect();
-                log.push(if ok { "Done." } else { "Failed." }.to_owned());
-                st.log = log;
+        };
+        match job {
+            DnsJob::Reload => return load_dns(state, ctx),
+            DnsJob::Set(uuid, servers) => {
+                let done = dns::set(&uuid, &servers);
+                finish(
+                    done.as_ref().err().cloned().into_iter().collect(),
+                    done.is_ok(),
+                );
+                return load_dns(state, ctx);
+            }
+            DnsJob::Test => {
+                let servers: Vec<&str> = catalog::DNS_PRESETS
+                    .iter()
+                    .filter_map(|p| p.3.first().copied())
+                    .collect();
+                let times = native::parallel(&servers, 8, |s| dns::latency(s));
+                let mut st = state.lock().unwrap();
+                st.latency
+                    .extend(servers.iter().map(|s| (*s).to_owned()).zip(times));
+                st.busy = false;
+            }
+            DnsJob::Flush => {
+                let o = dns::flush();
+                let text = o.all();
+                let text = match text.trim() {
+                    "" if o.ok() => "DNS cache cleared",
+                    text => text,
+                };
+                finish(vec![text.to_owned()], o.ok());
             }
         }
-        if reload {
-            load_dns(state, ctx);
-        } else {
-            ctx.request_repaint();
-        }
+        ctx.request_repaint();
     });
 }
 
@@ -560,11 +501,11 @@ pub fn advanced_network(app: &mut App, ui: &mut Ui) {
     }
     let ctx = ui.ctx().clone();
     let mut st = state.lock().unwrap();
-    let mut job: Option<(Vec<String>, bool)> = None;
+    let mut job: Option<DnsJob> = None;
 
     widgets::section_label(ui, &pal, "DNS servers");
     let conn_text = match &st.conn {
-        Some((_, name, dev)) => format!("{name} ({dev})"),
+        Some(c) => format!("{} ({})", c.name, c.device),
         None => "No active connection".to_owned(),
     };
     let current = if st.current.is_empty() {
@@ -586,54 +527,51 @@ pub fn advanced_network(app: &mut App, ui: &mut Ui) {
     ui.add_space(10.0);
 
     // A preset is active when its first server is in use; Automatic otherwise.
-    let active_id = st
-        .presets
+    let presets = catalog::DNS_PRESETS;
+    let active_id = presets
         .iter()
-        .find(|p| p.servers.first().is_some_and(|s0| st.current.contains(s0)))
-        .map(|p| p.id.clone())
-        .unwrap_or_else(|| "auto".to_owned());
-    let fastest = st
-        .presets
-        .iter()
-        .filter_map(|p| {
-            let ms = (*st.latency.get(p.servers.first()?)?)?;
-            Some((p.id.clone(), ms))
+        .find(|p| {
+            p.3.first()
+                .is_some_and(|s0| st.current.iter().any(|c| c == s0))
         })
+        .map_or("auto", |p| p.0);
+    let fastest = presets
+        .iter()
+        .filter_map(|p| Some((p.0, (*st.latency.get(*p.3.first()?)?)?)))
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|x| x.0);
-    let uuid = st.conn.as_ref().map(|c| c.0.clone());
+    let uuid = st.conn.as_ref().map(|c| c.uuid.clone());
     widgets::card(ui, &pal, |ui| {
-        for (n, p) in st.presets.iter().enumerate() {
+        for (n, (id, title, desc, servers)) in presets.iter().enumerate() {
             if n > 0 {
                 widgets::divider(ui, &pal);
             }
-            let mut sub = p.desc.clone();
-            if !p.servers.is_empty() {
-                sub = format!("{sub} · {}", p.servers.join(", "));
+            let mut sub = (*desc).to_owned();
+            if !servers.is_empty() {
+                sub = format!("{sub} · {}", servers.join(", "));
             }
-            if let Some(first) = p.servers.first() {
-                match st.latency.get(first) {
+            if let Some(first) = servers.first() {
+                match st.latency.get(*first) {
                     Some(Some(ms)) => sub = format!("{sub} · {ms:.0} ms"),
                     Some(None) => sub = format!("{sub} · no reply"),
                     None => {}
                 }
             }
-            if fastest.as_deref() == Some(p.id.as_str()) {
+            if fastest == Some(*id) {
                 sub = format!("{sub} · fastest");
             }
-            let right = if p.id == active_id {
+            let right = if *id == active_id {
                 Right::Check
             } else {
                 Right::AccentText("Use")
             };
-            if widgets::row(ui, &pal, pal.accent, Icon::Globe, &p.title, &sub, right).clicked()
-                && p.id != active_id
+            if widgets::row(ui, &pal, pal.accent, Icon::Globe, title, &sub, right).clicked()
+                && *id != active_id
                 && !st.busy
             {
                 if let Some(u) = &uuid {
-                    let mut args = vec!["dns-set".to_owned(), u.clone()];
-                    args.extend(p.servers.iter().cloned());
-                    job = Some((args, true));
+                    let servers = servers.iter().map(|s| (*s).to_owned()).collect();
+                    job = Some(DnsJob::Set(u.clone(), servers));
                 }
             }
         }
@@ -658,9 +596,7 @@ pub fn advanced_network(app: &mut App, ui: &mut Ui) {
                     .map(str::to_owned)
                     .collect();
                 if let (Some(u), false) = (&uuid, servers.is_empty()) {
-                    let mut args = vec!["dns-set".to_owned(), u.clone()];
-                    args.extend(servers);
-                    job = Some((args, true));
+                    job = Some(DnsJob::Set(u.clone(), servers));
                 }
             }
         });
@@ -672,19 +608,15 @@ pub fn advanced_network(app: &mut App, ui: &mut Ui) {
         if widgets::ghost_button(ui, &pal, "Find fastest", Some(Icon::Sparkle)).clicked()
             && !st.busy
         {
-            let mut args = vec!["dns-test".to_owned()];
-            for p in &st.presets {
-                args.extend(p.servers.first().cloned());
-            }
-            job = Some((args, false));
+            job = Some(DnsJob::Test);
         }
         if widgets::ghost_button(ui, &pal, "Clear DNS cache", Some(Icon::Trash)).clicked()
             && !st.busy
         {
-            job = Some((vec!["dns-flush".to_owned()], false));
+            job = Some(DnsJob::Flush);
         }
         if widgets::ghost_button(ui, &pal, "Refresh", Some(Icon::Update)).clicked() && !st.busy {
-            job = Some((vec!["dns-info".to_owned()], true));
+            job = Some(DnsJob::Reload);
         }
         if st.busy {
             ui.spinner();
@@ -699,12 +631,8 @@ pub fn advanced_network(app: &mut App, ui: &mut Ui) {
     let log = st.log.clone();
     drop(st);
     log_card(ui, &pal, &log);
-    if let Some((args, reload)) = job {
-        if args[0] == "dns-info" {
-            load_dns(state, ctx);
-        } else {
-            dns_job(state, ctx, args, reload);
-        }
+    if let Some(job) = job {
+        dns_job(state, ctx, job);
     }
 }
 

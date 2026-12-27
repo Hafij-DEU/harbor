@@ -1,4 +1,4 @@
-"""Harbor Files: running file operations with UI (progress, conflicts) and the clipboard."""
+"""Reefora Files: running file operations with UI (progress, conflicts) and the clipboard."""
 
 import os
 import threading
@@ -364,7 +364,7 @@ class Operations:
     def _transfer_to_drive(self, destination, paths, cut, from_clipboard=False):
         initial_clipboard = self.internal if from_clipboard else None
         tab = self.win.tab()
-        self.win.notify_toast("Preparing Google Drive transfer in MeshDrop…")
+        self.win.notify_toast("Preparing Google Drive transfer in Reefora Drop…")
 
         def queued(result):
             if isinstance(result, _meshdrop().DriveConflict):

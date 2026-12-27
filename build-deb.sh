@@ -28,7 +28,7 @@ control() {   # app version stage
         depends="$depends, 7zip, gir1.2-gtk-3.0"
         recommends="7zip-rar, python3-qrcode, gvfs-backends, gir1.2-ayatanaappindicator3-0.1, gir1.2-gstreamer-1.0, gstreamer1.0-plugins-bad, gstreamer1.0-gtk4"
         desc="Windows 11-style File Explorer for GNOME
- Harbor Files: a File Explorer with tabs, a breadcrumb address bar,
+ Reefora Files: a File Explorer with tabs, a breadcrumb address bar,
  recursive search, Home and This PC pages, Quick access pins, drives
  with mount and eject, trash with restore, cut / copy / paste with
  progress, 7-Zip compress and extract, a resizable preview pane (Office

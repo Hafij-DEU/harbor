@@ -453,7 +453,7 @@ fun SendSheet(state: AppState, hasFiles: Boolean, onDismiss: () -> Unit, onFerry
             modifier = Modifier.clickable { onFerry() },
         )
         if (hasMesh && hasFiles) ListItem(
-            headlineContent = { Text("MeshDrop") },
+            headlineContent = { Text("Reefora Drop") },
             supportingContent = { Text("To your PC or other devices on the mesh") },
             leadingContent = { Icon(Icons.Rounded.Send, null, tint = MaterialTheme.colorScheme.primary) },
             modifier = Modifier.clickable { onPick(true) },

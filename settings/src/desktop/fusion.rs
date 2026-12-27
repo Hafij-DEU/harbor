@@ -35,7 +35,7 @@ pub fn fusion_glass() -> Option<(crate::theme::Glass, bool)> {
     let mut glass = crate::theme::Glass::default();
     for (key, value) in &values {
         if key.starts_with("glass-") && !glass.set(key, &plain(value)) {
-            eprintln!("harbor-settings: Fusion Desk {key}={value} not understood");
+            eprintln!("reefora-settings: Fusion Desk {key}={value} not understood");
         }
     }
     Some((glass, values.iter().any(|(k, _)| k == "glass-lumina")))
@@ -43,9 +43,9 @@ pub fn fusion_glass() -> Option<(crate::theme::Glass, bool)> {
 
 /// Whether Fusion Desk is running and blurs the desktop behind Harbor
 /// windows. Without it a see-through window shows sharp windows behind it,
-/// so Settings stays solid. `WIN11_SETTINGS_BLUR=0|1` overrides.
+/// so Settings stays solid. `REEFORA_SETTINGS_BLUR=0|1` overrides.
 pub fn fusion_blurs_windows() -> bool {
-    if let Ok(v) = std::env::var("WIN11_SETTINGS_BLUR") {
+    if let Ok(v) = std::env::var("REEFORA_SETTINGS_BLUR") {
         return v != "0";
     }
     let on = gsettings_dump(FUSION_SCHEMA)
@@ -93,7 +93,7 @@ pub fn set_fusion_glass(glass: &crate::theme::Glass) -> bool {
             .status()
             .is_ok_and(|s| s.success());
         if !ok {
-            eprintln!("harbor-settings: gsettings set {key} failed");
+            eprintln!("reefora-settings: gsettings set {key} failed");
         }
         ok
     };
@@ -126,7 +126,7 @@ fn dconf_load(dir: &str, keyfile: &str) -> bool {
         Ok(out) if wrote && out.status.success() => true,
         Ok(out) => {
             eprintln!(
-                "harbor-settings: dconf load failed: {}",
+                "reefora-settings: dconf load failed: {}",
                 String::from_utf8_lossy(&out.stderr).trim()
             );
             false

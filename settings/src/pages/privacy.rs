@@ -56,6 +56,21 @@ pub fn privacy(app: &mut App, ui: &mut Ui) {
         if outcome.toggled() {
             crate::device_count::set_enabled(on);
         }
+        widgets::divider(ui, &pal);
+        let source = crate::update_prompt::source();
+        let mut on = source.enabled();
+        let outcome = widgets::row(
+            ui,
+            &pal,
+            pal.accent,
+            Icon::Update,
+            "Check for new versions",
+            "Once a day; a new version installs only when you press Update",
+            Right::Switch(&mut on),
+        );
+        if outcome.toggled() {
+            source.set_enabled(on);
+        }
     });
     spacer(ui, 16.0);
 

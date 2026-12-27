@@ -2,7 +2,7 @@
 Description=Harbor Keyboard Manager (remaps, keyboard on/off, stuck-key guard, key check)
 
 [Service]
-ExecStart=/usr/local/lib/win11-settings/harbor-keyboardd
+ExecStart=/usr/local/lib/reefora-settings/harbor-keyboardd
 Restart=always
 RestartSec=1
 

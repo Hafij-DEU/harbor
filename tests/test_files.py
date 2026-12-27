@@ -970,7 +970,7 @@ def test_send_to_targets(tmp_path):
                            removable=[("USB", "/media/u/USB"), ("Bad", None)],
                            meshdrop="/opt/MeshDrop/meshdrop-desktop")
     assert t[0] == ("Compressed (zipped) folder", "zip", None)
-    assert t[1] == ("MeshDrop", "meshdrop", "/opt/MeshDrop/meshdrop-desktop")
+    assert t[1] == ("Reefora Drop", "meshdrop", "/opt/MeshDrop/meshdrop-desktop")
     assert ("Desktop (create shortcut)", "link", home + "/Desktop") in t
     assert ("Documents", "copy", home + "/Documents") in t
     assert ("USB", "copy", "/media/u/USB") in t and not any(x[0] == "Bad" for x in t)

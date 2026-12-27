@@ -1,4 +1,4 @@
-"""History graphs for Harbor Task Manager, drawn with GSK paths (no cairo)."""
+"""History graphs for Reefora Tasks, drawn with GSK paths (no cairo)."""
 
 import gi
 

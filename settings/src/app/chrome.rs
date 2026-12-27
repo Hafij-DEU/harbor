@@ -116,7 +116,7 @@ impl App {
             // read as one block.
             let home = matches!(self.view, View::Home);
             if home {
-                let (top, _) = crate::widgets::home10_header(pal);
+                let top = crate::widgets::home10_header(pal);
                 let r = self.frame_r;
                 ui.painter().rect_filled(
                     rect,
@@ -538,7 +538,7 @@ impl App {
             std::sync::atomic::AtomicBool::new(false);
         if self.updates_checked.is_none()
             && !self.updates_loading
-            && std::env::var("WIN11_SETTINGS_SCREENSHOT").is_err()
+            && std::env::var("REEFORA_SETTINGS_SCREENSHOT").is_err()
             && !AUTO_CHECKED.swap(true, std::sync::atomic::Ordering::Relaxed)
         {
             self.check_updates();
@@ -686,7 +686,7 @@ impl App {
         let waiting_updates = waiting_updates || self.photo_rx.is_some();
         // Testing hook: capture the very first frame, before the live probe
         // returns, to prove cached values are already visible.
-        let early = std::env::var("WIN11_SETTINGS_SHOT_EARLY").is_ok();
+        let early = std::env::var("REEFORA_SETTINGS_SHOT_EARLY").is_ok();
         if !self.screenshot_requested
             && (early
                 || (self.info_rx.is_none()
@@ -741,7 +741,7 @@ impl App {
         if maximized || fullscreen {
             return;
         }
-        // The shadow margin around the window body is a resize handle too.
+        // The clear margin around the window body is a resize handle too.
         let body = ctx.viewport_rect().shrink(FRAME_MARGIN);
         let direction = resize_direction(pos, body, title_height(self.design));
         if let Some(direction) = direction {

@@ -1,4 +1,4 @@
-"""Harbor Files: the "Storage overview" section on This PC.
+"""Reefora Files: the "Storage overview" section on This PC.
 
 Every number comes from the real file systems: statvfs() of each mounted
 local drive (counted once per device) and dir_size() of the user folders.

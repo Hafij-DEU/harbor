@@ -1,6 +1,6 @@
 [package]
-name = "win11-settings"
-version = "0.5.72"
+name = "reefora-settings"
+version = "0.5.74"
 edition = "2021"
 description = "A Windows 11 style Settings app for Ubuntu, written in Rust"
 license = "MIT"
@@ -15,6 +15,12 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 qrcodegen = "1.8"
+# D-Bus (displays, extensions, keyring); eframe's accesskit already builds it.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# HTTPS: extension search and the device count.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+sha2 = "0.10"
+tempfile = "3"
 
 [profile.release]
 opt-level = 3

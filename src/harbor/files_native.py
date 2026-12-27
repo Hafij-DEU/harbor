@@ -1,4 +1,4 @@
-"""Harbor Files: optional native Rust core bridge (libharbor_files_core.so).
+"""Reefora Files: optional native Rust core bridge (libharbor_files_core.so).
 
 Uses lock-free atomic flags (ctypes.c_int / ctypes.c_uint64) instead of libffi
 Python callbacks during multi-threaded walks and file copies, preventing heap

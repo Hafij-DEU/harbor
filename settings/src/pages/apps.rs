@@ -516,7 +516,7 @@ pub(crate) fn render_my_apps_tab(
         note(
             ui,
             &pal,
-            "The integrated catalogue needs App Hub: “sudo apt install app-hub”.",
+            "The integrated catalogue needs Reefora Hub: “sudo apt install app-hub”.",
         );
         return;
     }
@@ -740,7 +740,7 @@ pub(crate) fn render_updates_tab(
             widgets::empty_note(
                 ui,
                 &pal,
-                "App Hub is not installed. Ubuntu package updates above still work; application updates are provided by App Hub.",
+                "Reefora Hub is not installed. Ubuntu package updates above still work; application updates are provided by Reefora Hub.",
             );
         });
         return;
@@ -1025,7 +1025,7 @@ pub(crate) fn render_favorites(app: &mut App, ui: &mut Ui) {
     note(
         ui,
         &pal,
-        "Saved in App Hub's Favorites. Downloads that need App Hub's helper install from App Hub itself.",
+        "Saved in Reefora Hub's Favorites. Downloads that need Reefora Hub's helper install from Reefora Hub itself.",
     );
 }
 

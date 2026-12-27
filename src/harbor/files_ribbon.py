@@ -1,4 +1,4 @@
-"""Harbor Files: the Windows 10 style ribbon (Settings > Command bar).
+"""Reefora Files: the Windows 10 style ribbon (Settings > Command bar).
 
 The ribbon is described by RIBBON (pure data) and built by Ribbon. Buttons
 use the same win.* actions as the Windows 11 command bar and the menus, so

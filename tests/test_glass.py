@@ -1,4 +1,4 @@
-"""Shared glass settings (Harbor Settings > Personalisation, Fusion Desk keys)."""
+"""Shared glass settings (Reefora Settings > Personalisation, Fusion Desk keys)."""
 
 import os
 import sys

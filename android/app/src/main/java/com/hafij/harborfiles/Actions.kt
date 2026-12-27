@@ -110,7 +110,7 @@ suspend fun shareEntries(state: AppState, fs: Fs, items: List<Entry>, meshdrop: 
         if (meshdrop) ctx.startActivity(i.setPackage(MESHDROP_PKG))
         else ctx.startActivity(Intent.createChooser(i, "Send").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
-        state.toast(if (meshdrop) "MeshDrop isn't installed" else "No app can receive these files")
+        state.toast(if (meshdrop) "Reefora Drop isn't installed" else "No app can receive these files")
     }
 }
 

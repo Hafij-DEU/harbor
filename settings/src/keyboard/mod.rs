@@ -1,6 +1,6 @@
 //! Keyboard Manager. Start reading here.
 //!
-//! Harbor Settings (runs as the user) edits the config; `harbor-keyboardd`
+//! Reefora Settings (runs as the user) edits the config; `harbor-keyboardd`
 //! (runs as root under systemd) does the work. This module is shared by both:
 //! the service includes it with `#[path]`, so it must stay plain std.
 //!

@@ -64,7 +64,7 @@ pub fn about(app: &mut App, ui: &mut Ui) {
             ("Uptime".to_owned(), app.info.uptime.clone()),
             (
                 "Reefora Settings".to_owned(),
-                env!("CARGO_PKG_VERSION").to_owned(),
+                crate::native::version(),
             ),
         ];
         for (index, (label, value)) in specs.iter().enumerate() {
@@ -87,6 +87,9 @@ pub fn about(app: &mut App, ui: &mut Ui) {
         }
         if widgets::ghost_button(ui, &pal, "What's new", None).clicked() {
             app.whats_new = Some(crate::whats_new::open());
+        }
+        if widgets::ghost_button(ui, &pal, "Check for updates", None).clicked() {
+            crate::update_prompt::check_now(app);
         }
     });
 }

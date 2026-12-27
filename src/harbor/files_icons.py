@@ -1,4 +1,4 @@
-"""Harbor Files: bundled icon set and the one content-type -> icon table.
+"""Reefora Files: bundled icon set and the one content-type -> icon table.
 
 The icons are Harbor's own SVGs (data/icons/hicolor/scalable/..., installed
 to /usr/share/harbor/icons). They all have a "harbor-" prefix so they never

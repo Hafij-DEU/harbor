@@ -1,4 +1,4 @@
-"""One-time uploads for paste into MeshDrop's Google Drive mount."""
+"""One-time uploads for paste into Reefora Drop's Google Drive mount."""
 
 import http.client
 import json

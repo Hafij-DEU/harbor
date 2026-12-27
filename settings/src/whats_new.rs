@@ -69,13 +69,13 @@ fn seen() -> Option<(String, u64)> {
 
 /// The dialog to open at start: once per version. A first run shows the
 /// welcome guide instead; screenshot runs show nothing.
-/// WIN11_SETTINGS_WHATS_NEW=1 always opens it.
+/// REEFORA_SETTINGS_WHATS_NEW=1 always opens it.
 pub fn at_start(first_run: bool) -> Option<WhatsNew> {
-    if std::env::var("WIN11_SETTINGS_WHATS_NEW").is_ok() {
+    if std::env::var("REEFORA_SETTINGS_WHATS_NEW").is_ok() {
         return Some(WhatsNew { tag_new: true });
     }
-    if std::env::var("WIN11_SETTINGS_SCREENSHOT").is_ok()
-        || std::env::var("WIN11_SETTINGS_NO_WELCOME").is_ok()
+    if std::env::var("REEFORA_SETTINGS_SCREENSHOT").is_ok()
+        || std::env::var("REEFORA_SETTINGS_NO_WELCOME").is_ok()
         || seen().is_some_and(|(version, _)| version == VERSION)
     {
         return None;
@@ -151,7 +151,7 @@ pub fn show(app: &mut App, ctx: &Context, pal: &Palette) {
                     .color(pal.text),
             );
             ui.label(
-                RichText::new(format!("Reefora Settings {VERSION}"))
+                RichText::new(format!("Reefora Settings {}", crate::native::version()))
                     .font(regular(12.5))
                     .color(pal.text_faint),
             );

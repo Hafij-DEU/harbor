@@ -1,4 +1,4 @@
-"""Harbor Files: org.freedesktop.FileManager1 on the session bus.
+"""Reefora Files: org.freedesktop.FileManager1 on the session bus.
 
 Apps call ShowFolders / ShowItems / ShowItemProperties to "show in folder".
 Harbor only takes the name while it is running and only when nobody else

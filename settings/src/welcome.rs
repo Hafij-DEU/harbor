@@ -65,8 +65,8 @@ pub struct Welcome {
 
 impl Welcome {
     pub fn new(app: &App) -> Self {
-        // WIN11_SETTINGS_WELCOME=<step>[.<tour page>] opens a given page (screenshots).
-        let start = std::env::var("WIN11_SETTINGS_WELCOME").unwrap_or_default();
+        // REEFORA_SETTINGS_WELCOME=<step>[.<tour page>] opens a given page (screenshots).
+        let start = std::env::var("REEFORA_SETTINGS_WELCOME").unwrap_or_default();
         let mut parts = start.split('.').map(|p| p.parse::<usize>().unwrap_or(0));
         let step = parts.next().unwrap_or(0).min(STEPS.len() - 1);
         let tour = parts.next().unwrap_or(0).min(FEATURES.len() - 1);
@@ -93,17 +93,17 @@ pub fn config_file(name: &str) -> std::path::PathBuf {
         .unwrap_or_else(|| {
             std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config")
         });
-    base.join("win11-settings").join(name)
+    base.join("reefora-settings").join(name)
 }
 
 /// Whether to open the guide at start: first run only, never in screenshot
-/// or test runs unless WIN11_SETTINGS_WELCOME=1 asks for it.
+/// or test runs unless REEFORA_SETTINGS_WELCOME=1 asks for it.
 pub fn show_at_start() -> bool {
-    if std::env::var("WIN11_SETTINGS_WELCOME").is_ok() {
+    if std::env::var("REEFORA_SETTINGS_WELCOME").is_ok() {
         return true;
     }
-    if std::env::var("WIN11_SETTINGS_SCREENSHOT").is_ok()
-        || std::env::var("WIN11_SETTINGS_NO_WELCOME").is_ok()
+    if std::env::var("REEFORA_SETTINGS_SCREENSHOT").is_ok()
+        || std::env::var("REEFORA_SETTINGS_NO_WELCOME").is_ok()
     {
         return false;
     }
