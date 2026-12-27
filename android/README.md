@@ -18,6 +18,8 @@
 
 Package `com.hafij.harborfiles`. Styled after the Xiaomi file manager; tablets get a sidebar layout.
 
+<p align="center"><img src="docs/phone.webp" width="300" alt="Reefora Files for Android"></p>
+
 ## Features
 
 | Tab | What it does |
