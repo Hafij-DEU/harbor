@@ -23,6 +23,8 @@ use crate::icons::Icon;
 use crate::theme::regular;
 use crate::widgets::{self, Right};
 
+pub use backend::firmware_updates;
+
 #[derive(Default)]
 struct Sec {
     /// Loaded JSON per mode ("overview", "firmware", "apps-camera", ...).

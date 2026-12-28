@@ -4,7 +4,7 @@
 
 # Reefora Settings
 
-**A Windows 11-style Settings app for Ubuntu, with a built-in Windows 10 interface — both edit the real system.**
+**A Windows 11-style Settings app for Ubuntu that edits the real system.**
 
 [![Release](https://img.shields.io/github/v/release/Hafij-DEU/harbor?filter=settings-v*&label=release&color=5e35b1)](https://github.com/Hafij-DEU/harbor/releases?q=settings-v&expanded=true)
 ![Rust](https://img.shields.io/badge/Rust-eframe%20%C2%B7%20egui-b7410e?logo=rust&logoColor=white)
@@ -16,7 +16,7 @@
 
 ---
 
-![Settings](assets/screenshot.png)
+![Software updates](assets/screenshot.png)
 
 ![Personalisation](assets/personalisation.png)
 
@@ -26,50 +26,11 @@ sliders) and drives the real Ubuntu stack underneath: `gsettings`/`dconf`,
 `org.gnome.Mutter.DisplayConfig`, `AccountsService`, `df`, `/proc` and `/sys`.
 Every control is edited inside the app; it never opens GNOME Settings.
 
-## Two interfaces, one app
+## One window
 
-The same binary, the same pages and the same package. **Windows 11** is the
-default; **Windows 10** changes only the presentation:
-
-- the Windows 10 home screen: an account card with Windows Update, Reefora Hub
-  and Storage shortcuts, a centred “Find a setting” box, **Quick settings**
-  (Wi-Fi, Bluetooth, Night light, Do not disturb, Mute and Dark mode toggles
-  plus Volume and Brightness sliders), then **All settings**: one card per
-  category with its pages as links (System, Devices, Network & Internet,
-  Personalisation, Desktop & Windows, Fusion Desk, Apps, Accounts, Time &
-  Language, Ease of Access, Privacy, Update & Security). **Hide page links**
-  (or Personalisation → *Page links on the home cards*) turns the cards
-  compact; the choice is saved;
-- inside a category, a navigation pane with **Home**, the search box, the
-  category name and its own sub-pages (for example System › Display, Sound,
-  Notifications & actions, Power & battery, Storage, About). Desktop &
-  Windows lists Multitasking, Ubuntu Dock, Desktop icons, Windows, Fonts,
-  Themes, Mouse, keyboard and sound, and Startup apps, each on its own page;
-- **Fusion Desk** as its own category: Overview (install it from GitHub when
-  missing, turn it on or off, open its own settings window) and Panel, Panel
-  items, Taskbar, Start menu, Widgets, Glass & effects and Desktop pages with
-  about 110 of its settings;
-- a 32 px title bar, accent-coloured line icons, denser 54 px rows and an
-  **On / Off** label beside every switch;
-- a modern touch: soft corners, tinted icon badges, cards that grow with the
-  window and stay centred when maximised.
-
-Both designs have a **Win 10 | Win 11** switch and a light/dark button at
-the top right of the title bar. The Windows 11 System page has the same Quick
-settings, and its Desktop & windows page ends with the Fusion Desk groups.
-
-Switch in **Personalisation → Interface**, or from a launcher:
-
-```bash
-reefora-settings --ui win10
-```
-
-The choice is saved in `~/.config/reefora-settings/ui`, so the next launch opens
-straight into it. Both designs edit exactly the same settings, and switching
-keeps the open page and the search. Only one Settings window runs at a time: a
-second launch switches the open window instead (`src/instance.rs`).
-
-![Windows 10 home](assets/home-win10.png)
+Only one Settings window runs at a time: a second launch shows the open window
+instead (`src/instance.rs`). A light/dark button sits at the top right of the
+title bar.
 
 App management is built in: **My Apps · Updates · Library · All Apps**. The
 inventory, uninstalls, cleaner and disk bar work on their own
@@ -106,7 +67,7 @@ inventory, uninstalls, cleaner and disk bar work on their own
 | Privacy & security | Screen lock, lock-screen notifications, location, camera, microphone, file history, temp cleanup, problem reporting — all live |
 | Time & language | Timezone (browsable searchable list applied via `pkexec timedatectl`, with success feedback), automatic internet time, language picker (`localectl` + `locale-gen`), live local clock, 24-hour clock, top-bar date/weekday/seconds |
 | Compatibility | Wine, Waydroid and Steam detection with one-click “Install” through PolicyKit apt when missing |
-| Software updates | apt, snap and Flatpak app updates checked once at start (the same list Reefora Hub shows), install all of them with one PolicyKit prompt (including Ubuntu’s phased rollouts), refresh package lists, automatic security updates switch (unattended-upgrades), restart-required banner |
+| Software updates | apt, snap, Flatpak and Reefora Hub application updates checked once at start (the same list Reefora Hub shows), install all of them with one button (including Ubuntu’s phased rollouts), refresh package lists, automatic security updates switch (unattended-upgrades), restart-required banner |
 | Search | Live filtering across every page with <kbd>Ctrl</kbd>+<kbd>F</kbd> |
 
 
@@ -214,9 +175,11 @@ never uninstalls the application.
 
 Without Reefora Hub, the catalogue tabs hide themselves; **All Apps**, the Ubuntu
 side of **Updates**, the cleaner and everything else keep working.
-Ubuntu package updates are handled separately by the Software updates page
-(`apt-get update` / `apt-get upgrade` through `pkexec`), so app and system
-updates stay clearly separated.
+The Software updates page lists every update in four groups: Security, Ubuntu,
+Apps (packages with a launcher, Snap, Flatpak and Reefora Hub) and Firmware
+(`fwupdmgr`). Each group has its own **Update** button. **Install updates** runs
+all but firmware: first the system part through `pkexec`, then
+`app-hub update-all --apps-only --yes`; both can ask for the password.
 
 <details>
 <summary><b>All Apps inventory and uninstall</b></summary>
@@ -281,11 +244,10 @@ falls back to `pkexec systemctl reboot` and then
 
 | Variable | Purpose |
 | --- | --- |
-| `REEFORA_SETTINGS_UI=win11\|win10` | Start with that interface (does not change the saved choice) |
 | `REEFORA_SETTINGS_UPDATES=1` | Print every pending apt, snap and Flatpak update and exit |
-| `REEFORA_SETTINGS_HOME_LINKS=0\|1` | Hide or show the page links on the Windows 10 home cards for one run |
 | `REEFORA_SETTINGS_PHOTO=<file>` | Use this picture as the account picture for one run |
 | `REEFORA_SETTINGS_GLASS=off\|glossy\|liquid\|key=value,…` | Paint with this glass for one run, e.g. `style=GLOW,opacity=60` |
+| `REEFORA_SETTINGS_FAKE_UPDATES=1` | Screenshot runs only: show sample updates in every group |
 | `REEFORA_SETTINGS_FAKE_JOB=apt\|apt-done\|hub\|hub-error` | Screenshot runs only: show the job panel with a sample log |
 | `REEFORA_SETTINGS_MODE=dark\|light` | Force a mode instead of following Ubuntu |
 | `REEFORA_SETTINGS_VIEW=<page>` | Open a page at start (e.g. `apps`, `display`, `privacy`) |

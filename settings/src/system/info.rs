@@ -13,8 +13,13 @@ pub struct PackageUpdate {
     pub name: String,
     pub old: String,
     pub new: String,
-    /// "apt", "snap" or "flatpak" (empty means apt, for old snapshots).
+    /// "apt", "snap", "flatpak" or "firmware" (empty means apt, for old
+    /// snapshots).
     pub source: String,
+    /// Comes from Ubuntu's security archive.
+    pub security: bool,
+    /// A package with a launcher: an app, not a part of the system.
+    pub app: bool,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]

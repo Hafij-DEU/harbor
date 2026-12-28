@@ -281,6 +281,23 @@ fn virus_tile(clam: &Value) -> Value {
 
 // ------------------------------------------------------------ firmware
 
+/// Pending firmware updates, for Software updates.
+pub fn firmware_updates() -> Vec<crate::system::PackageUpdate> {
+    let text = |v: &Value, key: &str| v[key].as_str().unwrap_or("").to_owned();
+    firmware(true)["updates"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|u| crate::system::PackageUpdate {
+            name: text(u, "name"),
+            old: text(u, "from"),
+            new: text(u, "to"),
+            source: "firmware".to_owned(),
+            ..Default::default()
+        })
+        .collect()
+}
+
 /// `quick` leaves out the device list.
 fn firmware(quick: bool) -> Value {
     let available = have("fwupdmgr");

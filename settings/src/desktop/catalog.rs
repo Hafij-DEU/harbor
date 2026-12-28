@@ -43,7 +43,7 @@ pub(crate) const TITLE_ACTIONS: &[(&str, &str)] = &[
 ];
 
 /// Section names, then "Startup apps" (index 7). Each one is a page of its
-/// own in the Windows 10 sidebar.
+/// own in the left menu.
 pub fn section_name(index: u8) -> &'static str {
     match index as usize {
         i if i < SECTIONS.len() => SECTIONS[i],

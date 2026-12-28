@@ -13,14 +13,6 @@ use crate::pages;
 use crate::theme::{regular, semibold, Palette};
 use crate::widgets::{self, avatar, caption_button, nav_item, Caption};
 
-pub(crate) fn title_height(design: crate::theme::Design) -> f32 {
-    if design == crate::theme::Design::Win10 {
-        TITLE_H_10
-    } else {
-        TITLE_H
-    }
-}
-
 impl App {
     pub fn go(&mut self, view: View) {
         self.view = view;
@@ -31,7 +23,7 @@ impl App {
     /// it changes). Called every frame, so every way of opening a page counts.
     pub(crate) fn note_recent(&mut self) {
         const KEEP: usize = 12;
-        if self.view == View::Home || self.recent.first() == Some(&self.view) {
+        if self.recent.first() == Some(&self.view) {
             return;
         }
         let view = self.view;
@@ -42,15 +34,8 @@ impl App {
     }
 
     pub fn back(&mut self) {
-        match self.view {
-            View::Detail(page, _) => self.view = View::Page(page),
-            // Windows 10 returns to the tile home screen; Windows 11 keeps
-            // its current page (there is no home screen in that design).
-            View::Page(_) if self.design == crate::theme::Design::Win10 => {
-                self.search.clear();
-                self.view = View::Home;
-            }
-            View::Page(_) | View::Home => {}
+        if let View::Detail(page, _) = self.view {
+            self.view = View::Page(page);
         }
     }
 
@@ -94,8 +79,8 @@ impl App {
 
     pub(crate) fn titlebar(&mut self, ui: &mut Ui, ctx: &Context, pal: &Palette, rect: Rect) {
         let buttons_w = 46.0 * 3.0;
-        // Design and light/dark switches sit just left of the caption buttons.
-        let quick_w = 8.0 + 110.0 + 6.0 + 30.0 + 10.0;
+        // The light/dark switch sits just left of the caption buttons.
+        let quick_w = 8.0 + 30.0 + 10.0;
         let drag_rect = Rect::from_min_max(
             rect.min,
             Pos2::new(rect.right() - buttons_w - quick_w, rect.bottom()),
@@ -109,64 +94,17 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
         }
 
-        if pal.design == crate::theme::Design::Win10 {
-            // Windows 10: a small app tile, the window title and the search
-            // box in the title bar, on a white (or black) strip.
-            // On the home page it takes the header band's colour so the two
-            // read as one block.
-            let home = matches!(self.view, View::Home);
-            if home {
-                let top = crate::widgets::home10_header(pal);
-                let r = self.frame_r;
-                ui.painter().rect_filled(
-                    rect,
-                    egui::CornerRadius {
-                        nw: r,
-                        ne: r,
-                        sw: 0,
-                        se: 0,
-                    },
-                    top,
-                );
-            }
-            let tile = Rect::from_center_size(
-                Pos2::new(rect.left() + 20.0, rect.center().y),
-                Vec2::splat(16.0),
-            );
-            ui.painter().rect_filled(tile, 0, pal.accent);
-            crate::icons::paint_square(
-                ui.painter(),
-                Icon::System,
-                tile.shrink(3.0),
-                Color32::WHITE,
-            );
-            ui.painter().text(
-                Pos2::new(rect.left() + 34.0, rect.center().y),
-                Align2::LEFT_CENTER,
-                "Settings",
-                regular(12.0),
-                pal.text,
-            );
-            if !home {
-                ui.painter().rect_filled(
-                    Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - 1.0), rect.max),
-                    0,
-                    pal.divider,
-                );
-            }
-        } else {
-            let dot = Pos2::new(rect.left() + 18.0, rect.center().y);
-            ui.painter().circle_filled(dot, 2.6, pal.accent);
-            ui.painter().text(
-                Pos2::new(rect.left() + 28.0, rect.center().y),
-                Align2::LEFT_CENTER,
-                "Settings",
-                regular(12.5),
-                pal.text_muted,
-            );
-        }
+        let dot = Pos2::new(rect.left() + 18.0, rect.center().y);
+        ui.painter().circle_filled(dot, 2.6, pal.accent);
+        ui.painter().text(
+            Pos2::new(rect.left() + 28.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            "Settings",
+            regular(12.5),
+            pal.text_muted,
+        );
 
-        self.title_switches(ui, ctx, pal, rect, buttons_w + 10.0);
+        self.mode_switch(ui, ctx, pal, rect, buttons_w + 10.0);
 
         let max = ctx.input(|i| i.viewport().maximized).unwrap_or(false);
         // Caption buttons fill the title bar and touch the window edge, so the
@@ -199,9 +137,9 @@ impl App {
         );
     }
 
-    /// "Win 10 | Win 11" design switch and a light/dark button in the title
-    /// bar, `right_gap` points left of the window's right edge.
-    pub(crate) fn title_switches(
+    /// The light/dark button in the title bar, `right_gap` points left of the
+    /// window's right edge.
+    pub(crate) fn mode_switch(
         &mut self,
         ui: &mut Ui,
         ctx: &Context,
@@ -209,7 +147,7 @@ impl App {
         rect: Rect,
         right_gap: f32,
     ) {
-        use crate::theme::{Design, Mode};
+        use crate::theme::Mode;
         let h = 24.0;
         let cy = rect.center().y;
 
@@ -242,60 +180,9 @@ impl App {
             self.mode = if dark { Mode::Light } else { Mode::Dark };
             ctx.request_repaint();
         }
-
-        // Design: a two-part pill.
-        let pill = Rect::from_min_size(
-            Pos2::new(mode_rect.left() - 6.0 - 110.0, cy - h / 2.0),
-            Vec2::new(110.0, h),
-        );
-        let radius = pal.corner(12);
-        ui.painter().rect_filled(pill, radius, pal.hover);
-        for (i, (design, label)) in [(Design::Win10, "Win 10"), (Design::Win11, "Win 11")]
-            .into_iter()
-            .enumerate()
-        {
-            let seg = Rect::from_min_size(
-                Pos2::new(pill.left() + i as f32 * 55.0, pill.top()),
-                Vec2::new(55.0, h),
-            )
-            .shrink(2.0);
-            let resp = ui
-                .interact(seg, Id::new(("title-design", i)), Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(format!("{} design", design.label()));
-            let active = self.design == design;
-            if active {
-                ui.painter().rect_filled(seg, pal.corner(10), pal.accent);
-            } else if resp.hovered() {
-                ui.painter().rect_filled(seg, pal.corner(10), pal.pressed);
-            }
-            let color = if active {
-                pal.on_accent
-            } else {
-                pal.text_muted
-            };
-            ui.painter().text(
-                seg.center(),
-                Align2::CENTER_CENTER,
-                label,
-                if active {
-                    semibold(11.5)
-                } else {
-                    regular(11.5)
-                },
-                color,
-            );
-            if resp.clicked() && !active {
-                self.set_design(design);
-                ctx.request_repaint();
-            }
-        }
     }
 
     pub(crate) fn sidebar(&mut self, ui: &mut Ui, pal: &Palette, rect: Rect) {
-        if pal.design == crate::theme::Design::Win10 {
-            return self.sidebar10(ui, pal, rect);
-        }
         let margin = 14.0;
         let inner = Rect::from_min_max(
             Pos2::new(rect.left() + margin, rect.top() + 2.0),
@@ -346,7 +233,7 @@ impl App {
                 .show(ui, |ui| {
                     ui.set_width(inner.width());
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    // Like Windows 10: a page with sub-pages opens its own
+                    // A page with sub-pages opens its own
                     // short menu here; Home goes to the start page with the
                     // full list. `top_view` is the view that shows the full list.
                     let top_id = egui::Id::new("nav-top-for");
@@ -358,7 +245,7 @@ impl App {
                     let page = self.view.page();
                     let subs = page.sub_items();
                     let mut set_top: Option<Option<View>> = None;
-                    if subs.len() > 1 && top_view != Some(self.view) {
+                    if !subs.is_empty() && top_view != Some(self.view) {
                         if nav_item(ui, pal, pal.accent, Icon::Home, "Home", false).clicked() {
                             set_top = Some(Some(View::Page(Page::System)));
                             self.go(View::Page(Page::System));
@@ -373,8 +260,8 @@ impl App {
                             );
                         });
                         ui.add_space(8.0);
-                        for (label, icon, view) in &subs {
-                            let selected = Cat10::same(*view, self.view);
+                        for (label, icon, view) in subs {
+                            let selected = view.same(self.view);
                             if nav_item(ui, pal, pal.accent, *icon, label, selected).clicked() {
                                 self.go(*view);
                             }
@@ -398,138 +285,10 @@ impl App {
         });
     }
 
-    /// Windows 10 navigation pane: a flat, full-bleed list on the grey pane,
-    /// with the account strip pinned to the bottom.
-    pub(crate) fn sidebar10(&mut self, ui: &mut Ui, pal: &Palette, rect: Rect) {
-        ui.painter().rect_filled(rect, 0, pal.nav_bg);
-        ui.painter().rect_filled(
-            Rect::from_min_max(Pos2::new(rect.right() - 1.0, rect.top()), rect.max),
-            0,
-            pal.card_border,
-        );
-        let account_h = 62.0;
-        // "Home" sits above the search box, as in Windows 10.
-        let home_rect = Rect::from_min_size(
-            rect.min + Vec2::new(0.0, 6.0),
-            Vec2::new(rect.width() - 1.0, 40.0),
-        );
-        ui.scope_builder(UiBuilder::new().max_rect(home_rect), |ui| {
-            ui.set_width(home_rect.width());
-            if nav_item(ui, pal, pal.accent, Icon::Home, "Home", false).clicked() {
-                self.go(View::Home);
-            }
-        });
-        let search_rect = Rect::from_min_size(
-            Pos2::new(rect.left() + 12.0, home_rect.bottom() + 6.0),
-            Vec2::new(rect.width() - 26.0, 36.0),
-        );
-        ui.scope_builder(
-            UiBuilder::new()
-                .max_rect(search_rect)
-                .layout(Layout::left_to_right(Align::Center)),
-            |ui| {
-                ui.set_width(search_rect.width());
-                widgets::search_box(
-                    ui,
-                    pal,
-                    &mut self.search,
-                    std::mem::take(&mut self.focus_search),
-                    "Find a setting",
-                );
-            },
-        );
-        let list_rect = Rect::from_min_max(
-            Pos2::new(rect.left(), search_rect.bottom() + 10.0),
-            Pos2::new(rect.right() - 1.0, rect.bottom() - account_h - 6.0),
-        );
-        let cat = Cat10::of(self.view);
-        ui.scope_builder(UiBuilder::new().max_rect(list_rect), |ui| {
-            ui.set_width(list_rect.width());
-            ScrollArea::vertical()
-                .id_salt("nav10")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.set_width(list_rect.width());
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    match cat {
-                        Some(cat) => {
-                            // The category name heads its own sub-pages.
-                            ui.add_space(4.0);
-                            ui.horizontal(|ui| {
-                                ui.add_space(16.0);
-                                ui.label(
-                                    egui::RichText::new(cat.title())
-                                        .font(semibold(15.0))
-                                        .color(pal.text),
-                                );
-                            });
-                            ui.add_space(10.0);
-                            for (label, icon, view) in cat.items() {
-                                let selected = Cat10::same(*view, self.view);
-                                if nav_item(ui, pal, pal.accent, *icon, label, selected).clicked() {
-                                    self.go(*view);
-                                }
-                            }
-                        }
-                        None => {
-                            for cat in Cat10::ALL {
-                                if nav_item(ui, pal, pal.accent, cat.icon(), cat.title(), false)
-                                    .clicked()
-                                {
-                                    self.go(cat.items()[0].2);
-                                }
-                            }
-                        }
-                    }
-                    ui.add_space(8.0);
-                });
-        });
-
-        // Account strip along the bottom of the pane.
-        let strip = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - account_h), rect.max);
-        ui.painter().rect_filled(
-            Rect::from_min_size(strip.min, Vec2::new(strip.width(), 1.0)),
-            0,
-            pal.card_border,
-        );
-        ui.scope_builder(
-            UiBuilder::new()
-                .max_rect(strip.shrink2(Vec2::new(12.0, 8.0)))
-                .layout(Layout::left_to_right(Align::Center)),
-            |ui| {
-                avatar(ui, pal, &self.info.full_name, 32.0);
-                ui.add_space(10.0);
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.label(
-                        egui::RichText::new(&self.info.full_name)
-                            .font(semibold(13.0))
-                            .color(pal.text),
-                    );
-                    ui.label(
-                        egui::RichText::new(if self.info.is_admin {
-                            "Administrator"
-                        } else {
-                            "Standard user"
-                        })
-                        .font(regular(11.0))
-                        .color(pal.text_faint),
-                    );
-                });
-            },
-        );
-    }
-
-    pub(crate) fn content(&mut self, ui: &mut Ui, pal: &Palette, rect: Rect) {
+    pub(crate) fn content(&mut self, ui: &mut Ui, rect: Rect) {
         let view = self.view;
         let searching = !self.search.trim().is_empty();
-        if !searching && matches!(view, View::Home) && pal.design == crate::theme::Design::Win10 {
-            ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-                pages::home10(self, ui, rect, pal);
-            });
-            return;
-        }
-        if !searching && matches!(view, View::Page(Page::Apps)) && !self.hub.tried {
+        if !searching && matches!(view, View::Page(Page::Apps | Page::Updates)) && !self.hub.tried {
             self.hub_refresh();
         }
         // Check for updates once per run, in the background, so the counts
@@ -551,20 +310,11 @@ impl App {
                     // the viewport's own width, so the scroll bar stays inside the window
                     ui.set_width(ui.available_width());
                     egui::Frame::new()
-                        .inner_margin(if pal.design == crate::theme::Design::Win10 {
-                            Margin {
-                                left: 30,
-                                right: 24,
-                                top: 6,
-                                bottom: 30,
-                            }
-                        } else {
-                            Margin {
-                                left: 34,
-                                right: 26,
-                                top: 8,
-                                bottom: 32,
-                            }
+                        .inner_margin(Margin {
+                            left: 34,
+                            right: 26,
+                            top: 8,
+                            bottom: 32,
                         })
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -573,13 +323,6 @@ impl App {
                                 return;
                             }
                             match view {
-                                View::Home => {
-                                    if pal.design == crate::theme::Design::Win10 {
-                                        pages::home10(self, ui, rect, &pal)
-                                    } else {
-                                        pages::system(self, ui)
-                                    }
-                                }
                                 View::Page(Page::System) => pages::system(self, ui),
                                 View::Page(Page::Bluetooth) => pages::bluetooth(self, ui),
                                 View::Page(Page::Network) => pages::network(self, ui),
@@ -681,7 +424,7 @@ impl App {
         let Some(path) = self.screenshot_path.clone() else {
             return;
         };
-        let waiting_hub = matches!(self.view, View::Page(Page::Apps)) && self.hub.loading;
+        let waiting_hub = matches!(self.view, View::Page(Page::Apps | Page::Updates)) && self.hub.loading;
         let waiting_updates = self.updates_rx.is_some();
         let waiting_updates = waiting_updates || self.photo_rx.is_some();
         // Testing hook: capture the very first frame, before the live probe
@@ -743,7 +486,7 @@ impl App {
         }
         // The clear margin around the window body is a resize handle too.
         let body = ctx.viewport_rect().shrink(FRAME_MARGIN);
-        let direction = resize_direction(pos, body, title_height(self.design));
+        let direction = resize_direction(pos, body, TITLE_H);
         if let Some(direction) = direction {
             ctx.send_viewport_cmd(ViewportCommand::BeginResize(direction));
         }

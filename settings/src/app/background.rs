@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Context, Id};
 
+use super::apps_actions::installs_updates;
 use super::*;
 use crate::hub::{self};
 use crate::system::{self, Info};
@@ -64,6 +65,31 @@ impl App {
                 ))
             }
         }
+    }
+
+    /// Screenshot runs only (REEFORA_SETTINGS_FAKE_UPDATES=1): sample updates.
+    pub(crate) fn fake_updates(&mut self) {
+        let update = |name: &str, old: &str, new: &str, source: &str| system::PackageUpdate {
+            name: name.to_owned(),
+            old: old.to_owned(),
+            new: new.to_owned(),
+            source: source.to_owned(),
+            ..Default::default()
+        };
+        self.info.updates = Some(vec![
+            system::PackageUpdate {
+                security: true,
+                ..update("openssl", "3.5.3-1", "3.5.3-1.1", "apt")
+            },
+            update("mesa-vulkan-drivers", "26.0.4", "26.1.0", "apt"),
+            update("linux-firmware", "20261101", "20261215", "apt"),
+            system::PackageUpdate {
+                app: true,
+                ..update("code", "1.118", "1.119", "apt")
+            },
+            update("vlc", "3.0.21", "3.0.22", "snap"),
+            update("System Firmware", "1.12", "1.14", "firmware"),
+        ]);
     }
 
     /// Refresh the system probe in the background (polled in `poll_background`).
@@ -626,18 +652,22 @@ impl App {
                 Some((code, log)) => {
                     let success = code == 0;
                     let installing = label.contains("Installing");
-                    let nothing = log.contains("0 upgraded, 0 newly installed");
+                    let nothing = log.contains("0 upgraded, 0 newly installed")
+                        && !log.contains("Updating applications");
                     self.finish_job(&label, code, log, success, false);
                     if installing && success {
                         self.info.updates = None;
                         self.check_updates();
                         self.notify(if nothing {
                             "No packages needed installing".to_owned()
-                        } else if label == "Installing Ubuntu updates" {
-                            "Ubuntu updates installed".to_owned()
+                        } else if installs_updates(&label) {
+                            format!("{label} finished")
                         } else {
                             format!("{label} completed")
                         });
+                    } else if installs_updates(&label) {
+                        // Part of it may have been installed.
+                        self.check_updates();
                     } else if label.contains("Refreshing") && success {
                         self.notify("Package lists refreshed");
                     }

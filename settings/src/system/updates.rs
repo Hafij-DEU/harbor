@@ -69,42 +69,127 @@ pub fn updates_phased() -> bool {
     PHASED_UPDATES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-pub fn check_updates() -> Vec<PackageUpdate> {
+/// The groups Software updates shows. Each can be installed on its own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum UpdateGroup {
+    Security,
+    Ubuntu,
+    Apps,
+    Firmware,
+}
+
+impl UpdateGroup {
+    pub const ALL: [UpdateGroup; 4] = [
+        UpdateGroup::Security,
+        UpdateGroup::Ubuntu,
+        UpdateGroup::Apps,
+        UpdateGroup::Firmware,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            UpdateGroup::Security => "Security updates",
+            UpdateGroup::Ubuntu => "Ubuntu updates",
+            UpdateGroup::Apps => "App updates",
+            UpdateGroup::Firmware => "Firmware updates",
+        }
+    }
+}
+
+impl PackageUpdate {
+    pub fn group(&self) -> UpdateGroup {
+        match self.source.as_str() {
+            "firmware" => UpdateGroup::Firmware,
+            "snap" | "flatpak" => UpdateGroup::Apps,
+            _ if self.security => UpdateGroup::Security,
+            _ if self.app => UpdateGroup::Apps,
+            _ => UpdateGroup::Ubuntu,
+        }
+    }
+}
+
+/// Whether an installed package puts a launcher in the app menu.
+fn has_launcher(package: &str) -> bool {
+    let info = Path::new("/var/lib/dpkg/info");
+    [
+        format!("{package}.list"),
+        format!("{package}:{}.list", dpkg_arch()),
+    ]
+    .iter()
+    .filter_map(|name| fs::read_to_string(info.join(name)).ok())
+    .any(|text| {
+        text.lines()
+            .any(|l| l.starts_with("/usr/share/applications/") && l.ends_with(".desktop"))
+    })
+}
+
+fn dpkg_arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        other => other,
+    }
+}
+
+/// One line of `apt list --upgradable`:
+/// `name/repo,repo version arch [upgradable from: old]`.
+fn parse_apt_line(line: &str) -> Option<PackageUpdate> {
+    let (name, rest) = line.split_once('/')?;
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let mut fields = rest.split_whitespace();
+    let repos = fields.next().unwrap_or("");
+    let old = line
+        .split("[upgradable from: ")
+        .nth(1)
+        .and_then(|v| v.split(']').next())
+        .unwrap_or("");
+    Some(PackageUpdate {
+        name: name.to_owned(),
+        old: old.to_owned(),
+        new: fields.next().unwrap_or("").to_owned(),
+        source: "apt".to_owned(),
+        security: repos.split(',').any(|r| r.ends_with("-security")),
+        app: false,
+    })
+}
+
+/// Everything with an update: apt, snap, Flatpak and firmware.
+/// `refresh_firmware` downloads the firmware list first when it is old.
+pub fn check_updates(refresh_firmware: bool) -> Vec<PackageUpdate> {
+    // The slow parts wait for the network, not for each other.
+    std::thread::scope(|scope| {
+        let snap = scope.spawn(snap_updates);
+        let flatpak = scope.spawn(flatpak_updates);
+        let firmware = scope.spawn(move || {
+            if refresh_firmware && command_exists("fwupdmgr") {
+                sh("timeout 40 fwupdmgr refresh 2>/dev/null");
+            }
+            crate::security::firmware_updates()
+        });
+        let mut packages = apt_updates();
+        for part in [snap, flatpak, firmware] {
+            packages.extend(part.join().unwrap_or_default());
+        }
+        packages
+    })
+}
+
+fn apt_updates() -> Vec<PackageUpdate> {
     PHASED_UPDATES.store(
         sh("timeout 60 apt-get -s upgrade 2>/dev/null").contains("deferred due to phasing"),
         std::sync::atomic::Ordering::Relaxed,
     );
-    let out = sh("timeout 60 apt list --upgradable 2>/dev/null");
-    let mut packages = Vec::new();
-    for line in out.lines() {
-        if line.starts_with("Listing") || line.trim().is_empty() {
-            continue;
-        }
-        let Some((name, rest)) = line.split_once('/') else {
-            continue;
-        };
-        let fields = rest.split_whitespace().collect::<Vec<_>>();
-        // `name/repo version arch [upgradable from: old]`
-        let new = fields.get(1).copied().unwrap_or("").to_owned();
-        let old = line
-            .split("[upgradable from: ")
-            .nth(1)
-            .and_then(|v| v.split(']').next())
-            .unwrap_or("")
-            .to_owned();
-        let name = name.trim();
-        if !name.is_empty() {
-            packages.push(PackageUpdate {
-                name: name.to_owned(),
-                old,
-                new,
-                source: "apt".to_owned(),
-            });
-        }
-    }
-    packages.extend(snap_updates());
-    packages.extend(flatpak_updates());
-    packages
+    sh("timeout 60 apt list --upgradable 2>/dev/null")
+        .lines()
+        .filter_map(parse_apt_line)
+        .map(|mut package| {
+            package.app = has_launcher(&package.name);
+            package
+        })
+        .collect()
 }
 
 /// Snap apps with a newer revision, like App Hub lists them. Bases, snapd,
@@ -144,6 +229,7 @@ pub(crate) fn snap_updates() -> Vec<PackageUpdate> {
                 old: installed.get(name).cloned().unwrap_or_default(),
                 new: f[1].to_owned(),
                 source: "snap".to_owned(),
+                ..Default::default()
             })
         })
         .collect()
@@ -167,6 +253,7 @@ pub(crate) fn flatpak_updates() -> Vec<PackageUpdate> {
                 old: String::new(),
                 new: cols.next().unwrap_or("").trim().to_owned(),
                 source: "flatpak".to_owned(),
+                ..Default::default()
             })
         })
         .collect()
@@ -207,31 +294,118 @@ pub fn refresh_package_lists() -> std::sync::mpsc::Receiver<crate::jobs::JobEven
     crate::jobs::spawn(cmd)
 }
 
-/// Install every pending update: apt packages, snap apps and Flatpak apps.
-/// One password prompt for the system part, streamed live; user-installed
-/// Flatpaks update afterwards without a password.
-pub fn install_updates() -> std::sync::mpsc::Receiver<crate::jobs::JobEvent> {
-    // Ubuntu phases some upgrades; installing is an explicit user action, so
-    // include them instead of silently doing nothing. The apt result decides
-    // the exit status; snap and Flatpak report their own errors in the log.
-    let root = "export DEBIAN_FRONTEND=noninteractive; \
-        apt-get -y -o APT::Status-Fd=1 -o APT::Get::Always-Include-Phased-Updates=true \
-        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade; \
-        status=$?; \
-        if command -v snap >/dev/null; then echo 'Updating snap apps…'; snap refresh; fi; \
-        if command -v flatpak >/dev/null; then echo 'Updating Flatpak apps (system)…'; \
-        flatpak update --system -y --noninteractive; fi; \
-        exit $status";
-    let script = format!(
-        "pkexec sh -c {}; status=$?; \
-         if [ $status -eq 0 ] && command -v flatpak >/dev/null; then \
-         echo 'Updating Flatpak apps (user)…'; flatpak update --user -y --noninteractive; fi; \
-         exit $status",
-        shell_quote(root)
-    );
-    let mut cmd = Command::new("sh");
-    cmd.args(["-c", &script]).stdin(Stdio::null());
-    crate::jobs::spawn(cmd)
+/// What one install job covers.
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
+pub struct UpdatePlan {
+    apt: AptPart,
+    snap: bool,
+    flatpak: bool,
+    /// Applications from Reefora Hub.
+    hub: bool,
+    firmware: bool,
+}
+
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
+enum AptPart {
+    #[default]
+    Nothing,
+    Everything,
+    Only(Vec<String>),
+}
+
+impl UpdatePlan {
+    /// One group, or with `None` all groups but firmware: that one has a risk
+    /// of its own and is always started by itself.
+    pub fn new(group: Option<UpdateGroup>, updates: &[PackageUpdate], hub: bool) -> Self {
+        let chosen: Vec<&PackageUpdate> = updates
+            .iter()
+            .filter(|u| match group {
+                Some(group) => u.group() == group,
+                None => u.group() != UpdateGroup::Firmware,
+            })
+            .collect();
+        let from = |source: &str| chosen.iter().any(|u| u.source == source);
+        let names: Vec<String> = chosen
+            .iter()
+            .filter(|u| matches!(u.source.as_str(), "apt" | ""))
+            .map(|u| u.name.clone())
+            .collect();
+        UpdatePlan {
+            apt: match group {
+                _ if names.is_empty() => AptPart::Nothing,
+                None => AptPart::Everything,
+                Some(_) => AptPart::Only(names),
+            },
+            snap: from("snap"),
+            flatpak: from("flatpak"),
+            hub: hub && matches!(group, None | Some(UpdateGroup::Apps)),
+            firmware: from("firmware"),
+        }
+    }
+
+    /// One password prompt for the system part, streamed live; user-installed
+    /// Flatpaks update afterwards without a password. The applications come
+    /// last and still update when apt fails, but not when the prompt was
+    /// cancelled.
+    fn script(&self) -> String {
+        // Ubuntu phases some upgrades; installing is an explicit user action,
+        // so include them instead of silently doing nothing. The apt result
+        // decides the exit status; snap and Flatpak report their own errors in
+        // the log.
+        let apt = "export DEBIAN_FRONTEND=noninteractive; \
+            apt-get -y -o APT::Status-Fd=1 -o APT::Get::Always-Include-Phased-Updates=true \
+            -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold";
+        let mut root = String::new();
+        match &self.apt {
+            AptPart::Nothing => {}
+            AptPart::Everything => root += &format!("{apt} upgrade; status=$?; "),
+            AptPart::Only(names) => {
+                let names: Vec<String> = names.iter().map(|n| shell_quote(n)).collect();
+                let names = names.join(" ");
+                // `install` marks what it touches as chosen by the user; put
+                // the automatic marks back so autoremove keeps working.
+                root += &format!(
+                    "auto=$(apt-mark showauto {names}); \
+                     {apt} install --only-upgrade {names}; status=$?; \
+                     if [ -n \"$auto\" ]; then apt-mark auto $auto >/dev/null; fi; "
+                );
+            }
+        }
+        if self.snap {
+            root += "echo 'Updating snap apps…'; snap refresh; ";
+        }
+        if self.flatpak {
+            root += "echo 'Updating Flatpak apps (system)…'; \
+                flatpak update --system -y --noninteractive; ";
+        }
+
+        let mut script = "status=0; ".to_owned();
+        if !root.is_empty() {
+            script += &format!(
+                "pkexec sh -c {}; status=$?; \
+                 case $status in 126|127) exit $status;; esac; ",
+                shell_quote(&format!("status=0; {root}exit $status"))
+            );
+        }
+        if self.flatpak {
+            script += "echo 'Updating Flatpak apps (user)…'; \
+                flatpak update --user -y --noninteractive; ";
+        }
+        if self.hub {
+            script += "echo 'Updating applications…'; \
+                app-hub update-all --apps-only --yes || status=1; ";
+        }
+        if self.firmware {
+            script += "fwupdmgr update --assume-yes --no-reboot-check || status=1; ";
+        }
+        script + "exit $status"
+    }
+
+    pub fn install(&self) -> std::sync::mpsc::Receiver<crate::jobs::JobEvent> {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", &self.script()]).stdin(Stdio::null());
+        crate::jobs::spawn(cmd)
+    }
 }
 
 pub fn reboot_required() -> bool {
@@ -299,4 +473,130 @@ pub fn schedule_reboot() -> Result<String, String> {
         }
     }
     Err(last_err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn updates() -> Vec<PackageUpdate> {
+        let apt = |line: &str| parse_apt_line(line).unwrap();
+        let other = |name: &str, source: &str| PackageUpdate {
+            name: name.to_owned(),
+            source: source.to_owned(),
+            ..Default::default()
+        };
+        vec![
+            apt("libssl3/resolute-updates,resolute-security 3.5-2 amd64 [upgradable from: 3.5-1]"),
+            apt("mesa/resolute-updates 26.1 amd64 [upgradable from: 26.0]"),
+            PackageUpdate {
+                app: true,
+                ..apt("code/stable 1.9 amd64 [upgradable from: 1.8]")
+            },
+            other("vlc", "snap"),
+            other("org.gimp.GIMP", "flatpak"),
+            other("System Firmware", "firmware"),
+        ]
+    }
+
+    #[test]
+    fn updates_fall_into_groups() {
+        let list = updates();
+        assert_eq!(
+            (list[0].old.as_str(), list[0].new.as_str()),
+            ("3.5-1", "3.5-2")
+        );
+        let groups: Vec<UpdateGroup> = list.iter().map(PackageUpdate::group).collect();
+        use UpdateGroup::*;
+        assert_eq!(groups, [Security, Ubuntu, Apps, Apps, Apps, Firmware]);
+        assert!(parse_apt_line("Listing...").is_none() && parse_apt_line("").is_none());
+    }
+
+    /// Run a plan with stand-ins for the real commands. Returns the exit
+    /// status and the commands it started, with what matters of their words.
+    fn run(name: &str, plan: &UpdatePlan, pkexec: Option<i32>, apt: i32) -> (i32, String) {
+        let dir = std::env::temp_dir().join(format!("hs-updates-{}-{name}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("log");
+        fs::write(&log, "").unwrap();
+        let note = format!(">> '{}'", log.display());
+        for (command, body) in [
+            // Runs `sh -c <script>` like the real one, or is cancelled.
+            (
+                "pkexec",
+                pkexec.map_or("shift; exec /bin/sh \"$@\"".to_owned(), |c| {
+                    format!("exit {c}")
+                }),
+            ),
+            (
+                "apt-get",
+                format!("for last; do :; done; echo apt:$last {note}; exit {apt}"),
+            ),
+            (
+                "apt-mark",
+                format!("[ $1 = showauto ] && echo $2 || echo mark:$*  {note}"),
+            ),
+            ("snap", format!("echo snap {note}")),
+            ("flatpak", format!("echo flatpak$2 {note}")),
+            ("app-hub", format!("echo hub {note}")),
+            ("fwupdmgr", format!("echo firmware {note}")),
+        ] {
+            let path = dir.join(command);
+            fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let out = Command::new("/bin/sh")
+            .args(["-c", &plan.script()])
+            .env("PATH", &dir)
+            .output()
+            .unwrap();
+        let started = fs::read_to_string(&log).unwrap().replace('\n', " ");
+        let _ = fs::remove_dir_all(&dir);
+        (out.status.code().unwrap(), started.trim().to_owned())
+    }
+
+    #[test]
+    fn each_group_installs_only_its_own() {
+        let list = updates();
+        let plan = |group| UpdatePlan::new(group, &list, true);
+        let ok = |s: &str| (0, s.to_owned());
+        let all = plan(None);
+        assert_eq!(
+            run("all", &all, None, 0),
+            ok("apt:upgrade snap flatpak--system flatpak--user hub")
+        );
+        assert_eq!(
+            run("security", &plan(Some(UpdateGroup::Security)), None, 0),
+            ok("apt:libssl3 mark:auto libssl3")
+        );
+        assert_eq!(
+            run("ubuntu", &plan(Some(UpdateGroup::Ubuntu)), None, 0),
+            ok("apt:mesa mark:auto mesa")
+        );
+        assert_eq!(
+            run("apps", &plan(Some(UpdateGroup::Apps)), None, 0),
+            ok("apt:code mark:auto code snap flatpak--system flatpak--user hub")
+        );
+        // Firmware never needs, or joins, the rest.
+        assert_eq!(
+            run("firmware", &plan(Some(UpdateGroup::Firmware)), Some(1), 0),
+            ok("firmware")
+        );
+        // apt failed: the applications still update, the failure is kept.
+        assert_eq!(
+            run("failed", &all, None, 100),
+            (
+                100,
+                "apt:upgrade snap flatpak--system flatpak--user hub".to_owned()
+            )
+        );
+        // The password prompt was cancelled: nothing else starts.
+        assert_eq!(run("cancelled", &all, Some(126), 0), (126, String::new()));
+        // Only applications waiting: no password for the system part.
+        assert_eq!(
+            run("hub", &UpdatePlan::new(None, &[], true), Some(1), 0),
+            ok("hub")
+        );
+    }
 }

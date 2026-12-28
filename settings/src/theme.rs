@@ -513,38 +513,6 @@ pub const COLOURFUL: [Color32; 8] = [
     Color32::from_rgb(0xC2, 0x39, 0xB3), // magenta
 ];
 
-/// Which Windows design the app paints. The settings, pages and behaviour are
-/// identical; only the chrome, palette and home screen change.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Design {
-    Win11,
-    Win10,
-}
-
-impl Design {
-    pub fn label(self) -> &'static str {
-        match self {
-            Design::Win11 => "Windows 11",
-            Design::Win10 => "Windows 10",
-        }
-    }
-
-    pub fn key(self) -> &'static str {
-        match self {
-            Design::Win11 => "win11",
-            Design::Win10 => "win10",
-        }
-    }
-
-    pub fn from_key(key: &str) -> Option<Self> {
-        match key.trim().to_ascii_lowercase().as_str() {
-            "win11" | "11" | "windows11" => Some(Design::Win11),
-            "win10" | "10" | "windows10" => Some(Design::Win10),
-            _ => None,
-        }
-    }
-}
-
 /// Accent swatches offered on the Personalisation page.
 pub const ACCENTS: [(&str, Color32); 8] = [
     ("Rose", Color32::from_rgb(0xD6, 0x33, 0x6B)),
@@ -576,12 +544,7 @@ pub struct Palette {
     pub toggle_knob_off: Color32,
     pub track: Color32,
     pub nav_selected: Color32,
-    /// The navigation pane / Windows 10 home header band.
-    pub nav_bg: Color32,
     pub tooltip: Color32,
-    /// Which design this palette belongs to; widgets use it for corners,
-    /// icon tiles and navigation styling.
-    pub design: Design,
     /// Glass styling (Personalisation › Glass effects).
     pub glass: Glass,
     /// Accent or Colourful icons (see `tint`).
@@ -596,13 +559,6 @@ pub struct Palette {
 }
 
 impl Palette {
-    pub fn new(mode: Mode, accent: Color32, design: Design) -> Self {
-        if design == Design::Win10 {
-            return Self::win10(mode, accent);
-        }
-        Self::win11(mode, accent)
-    }
-
     /// Apply a glass style: cards, inputs and panes take the style's tint and
     /// the opacity, so the glow backdrop (and, in a see-through window, the
     /// desktop) shows through them.
@@ -674,7 +630,6 @@ impl Palette {
         if see_through {
             let page = (glass.opacity as f32 / 100.0).max(0.35);
             self.bg = see(self.bg, page);
-            self.nav_bg = see(self.nav_bg, page * 0.8);
         }
         self
     }
@@ -692,8 +647,8 @@ impl Palette {
         self.accent = rgb(0x63, 0x66, 0xf1);
         self.on_accent = Color32::WHITE;
         if dark {
-            self.card = rgba(40, 35, 76, 0.55);
-            self.card_hover = rgba(52, 46, 96, 0.65);
+            self.card = rgba(46, 44, 60, 0.55);
+            self.card_hover = rgba(58, 55, 76, 0.65);
             self.card_border = rgba(0xff, 0xff, 0xff, 0.13);
             self.text = rgb(0xec, 0xeb, 0xf7);
             self.text_muted = rgb(0xa9, 0xa6, 0xc4);
@@ -708,7 +663,6 @@ impl Palette {
             // Opaque on purpose: code tells dark from light by bg.r(), and
             // egui stores colours premultiplied. The backdrop paints over it.
             self.bg = rgb(27, 31, 69);
-            self.nav_bg = rgba(20, 17, 40, 0.40);
             self.tooltip = rgb(0x24, 0x21, 0x3a);
         } else {
             self.card = rgba(0xff, 0xff, 0xff, 0.30);
@@ -725,7 +679,6 @@ impl Palette {
             self.track = rgb(0xe4, 0xe0, 0xff);
             self.nav_selected = rgba(0x63, 0x66, 0xf1, 0.12);
             self.bg = rgb(220, 224, 255);
-            self.nav_bg = rgba(0xff, 0xff, 0xff, 0.30);
             self.tooltip = Color32::WHITE;
         }
         // Lumina Colourful: the main hue becomes the accent (icons, switches,
@@ -740,12 +693,9 @@ impl Palette {
         self
     }
 
-    /// Corner radius for this design: Windows 11 rounds, Windows 10 is square.
+    /// Corner radius: the Planner glass rounds more than the plain look.
     pub fn corner(&self, radius: u8) -> u8 {
-        if self.design == Design::Win10 {
-            // Windows 10 with a modern touch: small, soft corners (max 4 px).
-            radius.min(4)
-        } else if self.glass.on() && self.glass.style == GlassStyle::Planner {
+        if self.glass.on() && self.glass.style == GlassStyle::Planner {
             // Planner corner scale: 8 -> 16 px cards, 6 -> 12 px controls,
             // larger panels to 24 px.
             match radius {
@@ -760,76 +710,7 @@ impl Palette {
         }
     }
 
-    fn win10(mode: Mode, accent: Color32) -> Self {
-        let design = Design::Win10;
-        // GNOME's default blue is Adwaita's #3584E4; Windows 10's blue is
-        // #0078D7, so the design keeps its own accent when the desktop uses
-        // the stock GNOME blue.
-        let accent = if (accent.r(), accent.g(), accent.b()) == (0x35, 0x84, 0xE4) {
-            Color32::from_rgb(0x00, 0x78, 0xD7)
-        } else {
-            accent
-        };
-        match mode {
-            Mode::Dark => Self {
-                bg: Color32::from_rgb(0x1A, 0x1A, 0x1A),
-                card: Color32::from_rgb(0x24, 0x24, 0x24),
-                card_hover: Color32::from_rgb(0x2D, 0x2D, 0x2D),
-                card_border: Color32::from_rgb(0x2E, 0x2E, 0x2E),
-                text: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-                text_muted: Color32::from_rgb(0xD0, 0xD0, 0xD0),
-                text_faint: Color32::from_rgb(0x9A, 0x9A, 0x9A),
-                accent,
-                on_accent: Color32::WHITE,
-                hover: Color32::from_rgb(0x2D, 0x2D, 0x2D),
-                pressed: Color32::from_rgb(0x38, 0x38, 0x38),
-                divider: Color32::from_rgb(0x30, 0x30, 0x30),
-                input_bg: Color32::from_rgb(0x24, 0x24, 0x24),
-                input_border: Color32::from_rgb(0x5A, 0x5A, 0x5A),
-                toggle_knob_off: Color32::from_rgb(0x9A, 0x9A, 0x9A),
-                track: Color32::from_rgb(0x5A, 0x5A, 0x5A),
-                nav_selected: Color32::from_rgb(0x33, 0x33, 0x33),
-                nav_bg: Color32::from_rgb(0x20, 0x20, 0x20),
-                tooltip: Color32::from_rgb(0x2B, 0x2B, 0x2B),
-                design,
-                glass: Glass::OFF,
-                lumina: None,
-                see_through: false,
-                look: Look::Accent,
-                pointer: None,
-            },
-            Mode::Light => Self {
-                bg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-                card: Color32::from_rgb(0xF7, 0xF7, 0xF7),
-                card_hover: Color32::from_rgb(0xEF, 0xEF, 0xEF),
-                card_border: Color32::from_rgb(0xEB, 0xEB, 0xEB),
-                text: Color32::from_rgb(0x00, 0x00, 0x00),
-                text_muted: Color32::from_rgb(0x4D, 0x4D, 0x4D),
-                text_faint: Color32::from_rgb(0x6E, 0x6E, 0x6E),
-                accent,
-                on_accent: Color32::WHITE,
-                hover: Color32::from_rgb(0xEA, 0xEA, 0xEA),
-                pressed: Color32::from_rgb(0xDC, 0xDC, 0xDC),
-                divider: Color32::from_rgb(0xE6, 0xE6, 0xE6),
-                input_bg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-                input_border: Color32::from_rgb(0x8A, 0x8A, 0x8A),
-                toggle_knob_off: Color32::from_rgb(0x76, 0x76, 0x76),
-                track: Color32::from_rgb(0xCC, 0xCC, 0xCC),
-                nav_selected: Color32::from_rgb(0xE3, 0xE3, 0xE3),
-                nav_bg: Color32::from_rgb(0xF3, 0xF3, 0xF3),
-                tooltip: Color32::from_rgb(0xF2, 0xF2, 0xF2),
-                design,
-                glass: Glass::OFF,
-                lumina: None,
-                see_through: false,
-                look: Look::Accent,
-                pointer: None,
-            },
-        }
-    }
-
-    fn win11(mode: Mode, accent: Color32) -> Self {
-        let design = Design::Win11;
+    pub fn new(mode: Mode, accent: Color32) -> Self {
         match mode {
             Mode::Dark => Self {
                 bg: Color32::from_rgb(0x20, 0x20, 0x20),
@@ -849,9 +730,7 @@ impl Palette {
                 toggle_knob_off: Color32::from_rgb(0xCF, 0xCF, 0xCF),
                 track: Color32::from_rgb(0x4A, 0x4A, 0x4A),
                 nav_selected: Color32::from_rgb(0x2E, 0x2E, 0x2E),
-                nav_bg: Color32::from_rgb(0x20, 0x20, 0x20),
                 tooltip: Color32::from_rgb(0x2D, 0x2D, 0x2D),
-                design,
                 glass: Glass::OFF,
                 lumina: None,
                 see_through: false,
@@ -876,9 +755,7 @@ impl Palette {
                 toggle_knob_off: Color32::from_rgb(0x5F, 0x5F, 0x5F),
                 track: Color32::from_rgb(0xC9, 0xC9, 0xC9),
                 nav_selected: Color32::from_rgb(0xE7, 0xE7, 0xE7),
-                nav_bg: Color32::from_rgb(0xF3, 0xF3, 0xF3),
                 tooltip: Color32::from_rgb(0xF0, 0xF0, 0xF0),
-                design,
                 glass: Glass::OFF,
                 lumina: None,
                 see_through: false,

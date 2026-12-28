@@ -1,6 +1,6 @@
 [package]
 name = "reefora-settings"
-version = "0.5.74"
+version = "0.6.0"
 edition = "2021"
 description = "A Windows 11 style Settings app for Ubuntu, written in Rust"
 license = "MIT"

@@ -17,14 +17,10 @@ use crate::system::{self, Info};
 use crate::theme::{self, Mode, Palette, ACCENTS};
 use crate::widgets;
 use actions::*;
-use chrome::*;
 pub use nav::*;
 pub use state::*;
 
 pub const TITLE_H: f32 = 48.0;
-
-/// Windows 10 title bars are half the height of Windows 11 ones.
-pub const TITLE_H_10: f32 = 32.0;
 
 /// Clear margin around the window body, for resizing (not maximized).
 pub const FRAME_MARGIN: f32 = 14.0;
@@ -48,13 +44,9 @@ pub struct App {
     pub mode: Mode,
     pub accent: Color32,
     pub follow_system: bool,
-    /// Windows 11 (default) or the Windows 10 interface.
-    pub design: crate::theme::Design,
-    /// Windows 10 home: list each category's pages on its card.
-    pub home_links: bool,
     /// Accent or Colourful icons (Personalisation › Colour style).
     pub look: crate::theme::Look,
-    /// Recently accessed pages, newest first (home and System page tiles).
+    /// Recently accessed pages, newest first (System page tiles).
     pub recent: Vec<View>,
     /// Glass values per scope (`system::GlassScope::ALL` order); `None`
     /// follows the scope above.
@@ -75,7 +67,6 @@ pub struct App {
     had_focus: bool,
     last_mode: Mode,
     last_accent: Color32,
-    last_design: crate::theme::Design,
     appearance_rx: Receiver<system::Appearance>,
     /// Requests from later launches (one window at a time).
     requests_rx: Option<Receiver<crate::instance::Request>>,
@@ -205,8 +196,7 @@ impl App {
             });
         }
 
-        let design = system::saved_design().unwrap_or(crate::theme::Design::Win11);
-        let pal = Palette::new(mode, accent, design);
+        let pal = Palette::new(mode, accent);
         theme::apply_style(&cc.egui_ctx, &pal, mode);
 
         // Show the previous snapshot straight away so storage and hardware
@@ -242,10 +232,7 @@ impl App {
         });
 
         let requested_view = std::env::var("REEFORA_SETTINGS_VIEW").unwrap_or_default();
-        let view = named_view(&requested_view, design).unwrap_or(match design {
-            crate::theme::Design::Win10 => View::Home,
-            crate::theme::Design::Win11 => View::Page(Page::System),
-        });
+        let view = named_view(&requested_view).unwrap_or(View::Page(Page::System));
 
         let mut app = Self {
             info: startup_info.unwrap_or_else(Info::placeholder),
@@ -256,8 +243,6 @@ impl App {
             mode,
             accent,
             follow_system,
-            design,
-            home_links: system::saved_home_links(),
             look: system::saved_look(),
             recent: system::saved_recent(),
             glass_scopes: {
@@ -278,7 +263,6 @@ impl App {
             had_focus: true,
             last_mode: mode,
             last_accent: accent,
-            last_design: design,
             appearance_rx,
             requests_rx: primary.map(|p| {
                 let ctx = cc.egui_ctx.clone();
@@ -368,6 +352,8 @@ impl App {
             crate::update_prompt::at_start(&mut app);
             app.hub_refresh();
             app.check_updates();
+        } else if std::env::var("REEFORA_SETTINGS_FAKE_UPDATES").is_ok() {
+            app.fake_updates();
         } else if let Ok(kind) = std::env::var("REEFORA_SETTINGS_FAKE_JOB") {
             app.fake_job(&kind);
         } else if std::env::var("REEFORA_SETTINGS_OPEN_CLEANER").is_ok() {
@@ -413,7 +399,7 @@ impl App {
         let see = self.glass_window && glass.see_through();
         let system_accent = crate::theme::gnome_accent(&self.system_accent_name);
         let mut pal =
-            Palette::new(self.mode, self.accent, self.design).with_glass(glass, see, system_accent);
+            Palette::new(self.mode, self.accent).with_glass(glass, see, system_accent);
         pal.pointer = self.pointer;
         pal.look = self.look;
         pal
@@ -421,11 +407,9 @@ impl App {
 }
 
 /// The page a launch asks for by name (`REEFORA_SETTINGS_VIEW`).
-fn named_view(name: &str, design: crate::theme::Design) -> Option<View> {
+fn named_view(name: &str) -> Option<View> {
     Some(match name {
-        "home" if design == crate::theme::Design::Win10 => View::Home,
-        "home" => View::Page(Page::System),
-        "system" => View::Page(Page::System),
+        "home" | "system" => View::Page(Page::System),
         "display" => View::Detail(Page::System, Detail::Display),
         "sound" => View::Detail(Page::System, Detail::Sound),
         "notifications" => View::Detail(Page::System, Detail::Notifications),
@@ -494,13 +478,11 @@ impl eframe::App for App {
 
         if self.mode != self.last_mode
             || self.accent != self.last_accent
-            || self.design != self.last_design
         {
-            let pal = Palette::new(self.mode, self.accent, self.design);
+            let pal = Palette::new(self.mode, self.accent);
             theme::apply_style(&ctx, &pal, self.mode);
             self.last_mode = self.mode;
             self.last_accent = self.accent;
-            self.last_design = self.design;
         }
 
         self.pointer = if self.glass().light_follows {
@@ -531,31 +513,16 @@ impl eframe::App for App {
         root.painter().rect_filled(full, self.frame_r, pal.bg);
         widgets::glow_backdrop(root.painter(), full, &pal, self.frame_r as f32);
 
-        let title_h = title_height(self.design);
+        let title_h = TITLE_H;
         let title_rect = Rect::from_min_size(full.min, Vec2::new(full.width(), title_h));
         self.titlebar(root, &ctx, &pal, title_rect);
 
         let body = Rect::from_min_max(Pos2::new(full.left(), full.top() + title_h), full.max);
-        // The Windows 10 home screen uses the full window width; every other
-        // view keeps its navigation pane.
-        let home = pal.design == crate::theme::Design::Win10
-            && matches!(self.view, View::Home)
-            && self.search.trim().is_empty();
-        if home {
-            self.content(root, &pal, body);
-        } else {
-            let sidebar_w = if pal.design == crate::theme::Design::Win10 {
-                SIDEBAR_W.min(body.width() * 0.32).max(220.0)
-            } else {
-                SIDEBAR_W.min(body.width() * 0.36).max(240.0)
-            };
-            let side_rect = Rect::from_min_size(body.min, Vec2::new(sidebar_w, body.height()));
-            let content_rect =
-                Rect::from_min_max(Pos2::new(side_rect.right(), body.top()), body.max);
-
-            self.sidebar(root, &pal, side_rect);
-            self.content(root, &pal, content_rect);
-        }
+        let sidebar_w = SIDEBAR_W.min(body.width() * 0.36).max(240.0);
+        let side_rect = Rect::from_min_size(body.min, Vec2::new(sidebar_w, body.height()));
+        let content_rect = Rect::from_min_max(Pos2::new(side_rect.right(), body.top()), body.max);
+        self.sidebar(root, &pal, side_rect);
+        self.content(root, content_rect);
 
         if framed {
             root.painter().rect_stroke(

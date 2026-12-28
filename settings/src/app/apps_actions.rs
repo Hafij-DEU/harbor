@@ -6,7 +6,23 @@ use super::*;
 use crate::cleaner;
 use crate::hub::{self};
 use crate::inventory;
-use crate::system::{self};
+use crate::system::{self, PackageUpdate, UpdateGroup, UpdatePlan};
+
+/// Label of the job that installs updates.
+fn installing_label(group: Option<UpdateGroup>) -> &'static str {
+    match group {
+        None => "Installing updates",
+        Some(UpdateGroup::Security) => "Installing security updates",
+        Some(UpdateGroup::Ubuntu) => "Installing Ubuntu updates",
+        Some(UpdateGroup::Apps) => "Installing app updates",
+        Some(UpdateGroup::Firmware) => "Installing firmware updates",
+    }
+}
+
+/// Whether `label` is one of `installing_label`.
+pub(crate) fn installs_updates(label: &str) -> bool {
+    label.starts_with("Installing ") && label.ends_with("updates")
+}
 
 impl App {
     pub fn ensure_sys_apps(&mut self) {
@@ -118,7 +134,8 @@ impl App {
 
     /// Start an install/update/open job. Output is reported once the job ends.
     pub fn hub_act(&mut self, action: hub::Action, id: &str) {
-        if self.hub.job.is_some() {
+        if self.package_job_running() {
+            self.notify_error("Wait for the current job to finish first");
             return;
         }
         let label = format!("{} {}", action.verb(), pretty_id(id));
@@ -130,14 +147,79 @@ impl App {
         });
     }
 
-    pub fn open_install_updates(&mut self) {
+    /// Applications from Reefora Hub with a newer version.
+    pub fn app_updates(&self) -> impl Iterator<Item = &hub::HubApp> {
+        self.hub.apps.iter().filter(|a| a.update_available())
+    }
+
+    /// Every pending update, system and applications. `None` before a check.
+    pub fn updates_count(&self) -> Option<usize> {
+        let apps = self.app_updates().count();
+        match &self.info.updates {
+            Some(list) => Some(list.len() + apps),
+            None => (apps > 0).then_some(apps),
+        }
+    }
+
+    pub fn updates_checking(&self) -> bool {
+        self.updates_loading || self.hub.loading
+    }
+
+    /// An install, update or removal is running. Two at once would wait for
+    /// the same package lock and fail.
+    pub fn package_job_running(&self) -> bool {
+        self.hub.job.is_some() || self.apt_job.is_some()
+    }
+
+    /// Pending updates of one group, without the Reefora Hub applications.
+    pub fn group_updates(&self, group: UpdateGroup) -> impl Iterator<Item = &PackageUpdate> {
+        self.info
+            .updates
+            .iter()
+            .flatten()
+            .filter(move |u| u.group() == group)
+    }
+
+    pub fn group_count(&self, group: UpdateGroup) -> usize {
+        let apps = if group == UpdateGroup::Apps {
+            self.app_updates().count()
+        } else {
+            0
+        };
+        self.group_updates(group).count() + apps
+    }
+
+    /// Updates that Install updates covers: all but firmware.
+    pub fn updates_together(&self) -> usize {
+        self.updates_count().unwrap_or(0) - self.group_count(UpdateGroup::Firmware)
+    }
+
+    /// Ask before installing one group, or all groups but firmware.
+    pub fn open_install_updates(&mut self, group: Option<UpdateGroup>) {
+        let body = if group == Some(UpdateGroup::Firmware) {
+            "Keep the charger plugged in and do not turn the PC off. A power cut during a \
+firmware update can leave a device (even the BIOS) unusable. Some updates install on the \
+next restart."
+                .to_owned()
+        } else {
+            let counts: Vec<String> = UpdateGroup::ALL
+                .into_iter()
+                .filter(|g| *g != UpdateGroup::Firmware && group.is_none_or(|one| one == *g))
+                .map(|g| (g, self.group_count(g)))
+                .filter(|(_, n)| *n > 0)
+                .map(|(g, n)| format!("{}: {n}", g.label()))
+                .collect();
+            format!(
+                "{}\n\nThis can take a few minutes and may ask for your administrator \
+password more than once.",
+                counts.join("\n")
+            )
+        };
         self.confirm = Some(ConfirmDialog {
-            title: "Install updates".to_owned(),
-            body: "Ubuntu will download and install every pending package update. \
-This needs your administrator password and can take a few minutes."
-                .to_owned(),
+            title: installing_label(group).replace("Installing", "Install"),
+            body,
             confirm_label: "Install now".to_owned(),
-            kind: ConfirmKind::InstallUpdates,
+            kind: ConfirmKind::InstallUpdates(group),
             busy: false,
         });
     }
@@ -243,16 +325,19 @@ Your personal files are kept."
         });
     }
 
-    pub fn run_install_updates(&mut self) {
-        if self.apt_job.is_some() {
+    pub fn run_install_updates(&mut self, group: Option<UpdateGroup>) {
+        if self.package_job_running() {
+            self.notify_error("Wait for the current job to finish first");
             return;
         }
-        let label = "Installing Ubuntu updates".to_owned();
+        let hub = self.app_updates().next().is_some();
+        let plan = UpdatePlan::new(group, self.info.updates.as_deref().unwrap_or(&[]), hub);
+        let label = installing_label(group).to_owned();
         self.record_activity(label.clone(), "Started.", false);
         self.apt_job = Some(AptJob {
             label,
             log: Vec::new(),
-            rx: system::install_updates(),
+            rx: plan.install(),
         });
     }
 
@@ -311,7 +396,8 @@ Your personal files are kept."
     }
 
     pub fn hub_update_all(&mut self) {
-        if self.hub.job.is_some() {
+        if self.package_job_running() {
+            self.notify_error("Wait for the current job to finish first");
             return;
         }
         let label = "Updating all managed applications".to_owned();

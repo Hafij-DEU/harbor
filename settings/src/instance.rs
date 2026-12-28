@@ -1,6 +1,5 @@
-//! One Settings window at a time. Windows 10 and Windows 11 are two looks of
-//! the same running app: a second launch hands its request (which look, which
-//! page) to the open window and exits, so the two can never drift apart.
+//! One Settings window at a time. A second launch hands its request
+//! (which page) to the open window and exits.
 //!
 //! The lock file decides who is first (the kernel drops the lock when the
 //! process ends, however it ends); the socket next to it carries requests.
@@ -12,12 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
-use crate::theme::Design;
-
 /// What a second launch asks the open window to do.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Request {
-    pub design: Option<Design>,
     /// A page name as in `REEFORA_SETTINGS_VIEW`.
     pub view: Option<String>,
 }
@@ -25,9 +21,6 @@ pub struct Request {
 impl Request {
     fn to_text(&self) -> String {
         let mut text = String::new();
-        if let Some(design) = self.design {
-            text += &format!("ui={}\n", design.key());
-        }
         if let Some(view) = &self.view {
             text += &format!("view={}\n", view.replace('\n', " "));
         }
@@ -38,7 +31,6 @@ impl Request {
         let mut request = Request::default();
         for line in text.lines() {
             match line.split_once('=') {
-                Some(("ui", v)) => request.design = Design::from_key(v),
                 Some(("view", v)) if !v.is_empty() => request.view = Some(v.to_owned()),
                 _ => {}
             }
@@ -170,7 +162,6 @@ mod tests {
         for request in [
             Request::default(),
             Request {
-                design: Some(Design::Win10),
                 view: Some("display".to_owned()),
             },
         ] {
@@ -190,8 +181,7 @@ mod tests {
         };
         let rx = first.listen(|| {});
         let request = Request {
-            design: Some(Design::Win10),
-            view: None,
+            view: Some("sound".to_owned()),
         };
         assert!(matches!(claim_in(&dir, &request), Claim::AlreadyOpen));
         assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), request);

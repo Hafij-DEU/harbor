@@ -645,17 +645,12 @@ pub(crate) fn render_my_apps_tab(
     }
 }
 
-pub(crate) fn render_updates_tab(
-    app: &mut App,
-    ui: &mut Ui,
-    pending: &mut Option<(crate::hub::Action, String)>,
-    confirm_remove: &mut Option<(String, String)>,
-) {
+pub(crate) fn render_updates_tab(app: &mut App, ui: &mut Ui) {
     let pal = app.pal();
 
     let (title, subtitle) = update_status(app);
     spacer(ui, 16.0);
-    widgets::section_label(ui, &pal, "Ubuntu packages");
+    widgets::section_label(ui, &pal, "All updates");
     widgets::card(ui, &pal, |ui| {
         ui.add_space(16.0);
         ui.horizontal(|ui| {
@@ -691,7 +686,7 @@ pub(crate) fn render_updates_tab(
             ui.horizontal(|ui| {
                 ui.add_space(ROW_PAD);
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if app.updates_loading {
+                if app.updates_checking() {
                     ui.spinner();
                     ui.label(
                         egui::RichText::new("Checking for updates…")
@@ -699,21 +694,17 @@ pub(crate) fn render_updates_tab(
                             .color(pal.text_faint),
                     );
                 } else {
-                    let has_updates = app
-                        .info
-                        .updates
-                        .as_ref()
-                        .map(|l| !l.is_empty())
-                        .unwrap_or(false);
+                    let has_updates =
+                        app.updates_together() > 0 && !app.package_job_running();
                     if has_updates
                         && widgets::button(ui, &pal, pal.accent, "Install updates", None).clicked()
                     {
-                        app.open_install_updates();
+                        app.open_install_updates(None);
                     }
                     if widgets::ghost_button(ui, &pal, "Check for updates", Some(Icon::Update))
                         .clicked()
                     {
-                        app.check_updates();
+                        app.check_updates_now();
                     }
                     if widgets::ghost_button(ui, &pal, "Refresh lists", Some(Icon::Globe)).clicked()
                     {
@@ -734,70 +725,7 @@ pub(crate) fn render_updates_tab(
     });
 
     spacer(ui, 16.0);
-    if !crate::hub::available() {
-        widgets::section_label(ui, &pal, "Application updates");
-        widgets::card(ui, &pal, |ui| {
-            widgets::empty_note(
-                ui,
-                &pal,
-                "Reefora Hub is not installed. Ubuntu package updates above still work; application updates are provided by Reefora Hub.",
-            );
-        });
-        return;
-    }
-    if let Some(err) = &app.hub.error {
-        widgets::section_label(ui, &pal, "Application updates");
-        widgets::card(ui, &pal, |ui| {
-            widgets::empty_note(ui, &pal, err);
-        });
-        return;
-    }
-    let updates = app
-        .hub
-        .apps
-        .iter()
-        .filter(|a| a.update_available())
-        .cloned()
-        .collect::<Vec<_>>();
-    widgets::section_label(
-        ui,
-        &pal,
-        &format!("Application updates ({})", updates.len()),
-    );
-    widgets::card(ui, &pal, |ui| {
-        if updates.is_empty() {
-            widgets::empty_note(ui, &pal, "All integrated applications are up to date.");
-        }
-        for (index, item) in updates.iter().enumerate() {
-            if index > 0 {
-                widgets::divider(ui, &pal);
-            }
-            let subtitle = format!(
-                "{} installed · {} available{}",
-                item.installed_label(),
-                item.latest,
-                hub_note(item)
-            );
-            let texture = item
-                .icon
-                .as_deref()
-                .and_then(|path| app.app_icon(ui.ctx(), path));
-            if let Some(action) = hub_row(
-                ui,
-                &pal,
-                Icon::Update,
-                texture.as_ref(),
-                &item.name,
-                &subtitle,
-                &[("Update", true), ("Remove", false)],
-            ) {
-                match action {
-                    0 => *pending = Some((crate::hub::Action::Update, item.id.clone())),
-                    _ => *confirm_remove = Some((item.id.clone(), item.name.clone())),
-                }
-            }
-        }
-    });
+    update_group(app, ui, system::UpdateGroup::Apps);
 }
 
 pub(crate) fn render_library_tab(
@@ -1254,17 +1182,9 @@ pub(crate) fn render_all_apps_tab(
     }
 }
 
-pub(crate) fn app_hub_controls(app: &mut App, ui: &mut Ui) {
+/// The running or last finished application job.
+pub(crate) fn hub_job_panel(app: &mut App, ui: &mut Ui) {
     let pal = app.pal();
-    let mut pending: Option<(crate::hub::Action, String)> = None;
-    let mut confirm_remove: Option<(String, String)> = None;
-    let mut remove_sys: Option<crate::inventory::SysApp> = None;
-    let mut launch_desktop: Option<String> = None;
-    let mut update_all = false;
-
-    apps_tab_bar(app, ui);
-    spacer(ui, 12.0);
-
     if let Some(job) = &app.hub.job {
         widgets::card(ui, &pal, |ui| {
             crate::jobview::panel(ui, &pal, "hub-job", &job.label, &job.log, None);
@@ -1279,12 +1199,26 @@ pub(crate) fn app_hub_controls(app: &mut App, ui: &mut Ui) {
         }
         spacer(ui, 4.0);
     }
+}
+
+pub(crate) fn app_hub_controls(app: &mut App, ui: &mut Ui) {
+    let pal = app.pal();
+    let mut pending: Option<(crate::hub::Action, String)> = None;
+    let mut confirm_remove: Option<(String, String)> = None;
+    let mut remove_sys: Option<crate::inventory::SysApp> = None;
+    let mut launch_desktop: Option<String> = None;
+    let mut update_all = false;
+
+    apps_tab_bar(app, ui);
+    spacer(ui, 12.0);
+
+    hub_job_panel(app, ui);
 
     match app.hub.tab {
         AppsTab::MyApps => {
             render_my_apps_tab(app, ui, &mut pending, &mut confirm_remove, &mut update_all)
         }
-        AppsTab::Updates => render_updates_tab(app, ui, &mut pending, &mut confirm_remove),
+        AppsTab::Updates => render_updates_tab(app, ui),
         AppsTab::Library => render_library_tab(app, ui, &mut pending),
         AppsTab::AllApps => {
             app.ensure_sys_apps();

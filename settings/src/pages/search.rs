@@ -195,8 +195,8 @@ pub fn search_entries() -> Vec<SearchEntry> {
     entries.push(SearchEntry {
         page: Page::Updates,
         detail: None,
-        title: "Windows Update",
-        subtitle: "Check for and install package updates",
+        title: "Software updates",
+        subtitle: "Security, Ubuntu, app and firmware updates",
         icon: Icon::Update,
     });
     for (page, detail, title, subtitle, icon) in [
@@ -282,13 +282,6 @@ pub fn search_entries() -> Vec<SearchEntry> {
             None,
             "Glass effects",
             "Blur, frosted, translucent, Lumina Blush, opacity",
-            Icon::Personalise,
-        ),
-        (
-            Page::Personalisation,
-            None,
-            "Windows 10 / Windows 11 design",
-            "Switch interface style between Win 10 and Win 11",
             Icon::Personalise,
         ),
         (

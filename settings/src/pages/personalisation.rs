@@ -1,7 +1,7 @@
 //! Personalisation: theme, accent, wallpaper, cursor, glass effect.
 
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2,
+    self, Align2, Color32, CursorIcon, Pos2, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
 
 use crate::app::App;
@@ -15,97 +15,7 @@ pub fn personalisation(app: &mut App, ui: &mut Ui) {
     let pal = app.pal();
     widgets::h1(ui, &pal, "Personalisation");
 
-    // The two interfaces share every setting; this only changes the chrome,
-    // the palette and the Windows 10 home screen.
-    widgets::section_label(ui, &pal, "Interface");
-    let mut chosen = app.design;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 12.0;
-        for design in [crate::theme::Design::Win11, crate::theme::Design::Win10] {
-            let selected = app.design == design;
-            let desc = if design == crate::theme::Design::Win10 {
-                "Category home, sub-page pane, soft corners"
-            } else {
-                "Rounded cards, accent tiles, sidebar"
-            };
-            // Wide enough for the description, so it never spills out.
-            let desc_w = ui
-                .painter()
-                .layout_no_wrap(
-                    // The longer text sets both cards' width.
-                    "Category home, sub-page pane, soft corners".to_owned(),
-                    regular(11.5),
-                    pal.text_faint,
-                )
-                .size()
-                .x;
-            let (rect, resp) =
-                ui.allocate_exact_size(Vec2::new((desc_w + 36.0).max(240.0), 78.0), Sense::click());
-            let fill = if resp.hovered() { pal.hover } else { pal.card };
-            ui.painter().rect_filled(rect, pal.corner(8), fill);
-            ui.painter().rect_stroke(
-                rect,
-                pal.corner(8),
-                Stroke::new(
-                    if selected { 2.0 } else { 1.0 },
-                    if selected {
-                        pal.accent
-                    } else {
-                        pal.card_border
-                    },
-                ),
-                StrokeKind::Inside,
-            );
-            let dot = Rect::from_min_size(rect.min + Vec2::new(16.0, 16.0), Vec2::splat(18.0));
-            let preview_accent = if design == crate::theme::Design::Win10 {
-                Color32::from_rgb(0x00, 0x78, 0xD7)
-            } else {
-                pal.accent
-            };
-            ui.painter().rect_filled(dot, pal.corner(4), preview_accent);
-            ui.painter().text(
-                Pos2::new(dot.right() + 10.0, dot.center().y),
-                Align2::LEFT_CENTER,
-                design.label(),
-                semibold(14.0),
-                pal.text,
-            );
-            ui.painter().text(
-                Pos2::new(rect.left() + 16.0, rect.bottom() - 18.0),
-                Align2::LEFT_CENTER,
-                desc,
-                regular(11.5),
-                pal.text_faint,
-            );
-            if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                chosen = design;
-            }
-        }
-    });
-    spacer(ui, 18.0);
-    if chosen != app.design {
-        app.set_design(chosen);
-        return;
-    }
     glass_section(app, ui, &pal);
-    if app.design == crate::theme::Design::Win10 {
-        widgets::card(ui, &pal, |ui| {
-            let mut on = app.home_links;
-            let outcome = widgets::row(
-                ui,
-                &pal,
-                pal.accent,
-                Icon::Home,
-                "Page links on the home cards",
-                "List each category's pages under its name",
-                Right::Switch(&mut on),
-            );
-            if outcome.toggled {
-                app.set_home_links(on);
-            }
-        });
-        spacer(ui, 18.0);
-    }
 
     widgets::section_label(ui, &pal, "Choose your mode");
     ui.horizontal(|ui| {
@@ -196,23 +106,10 @@ pub fn personalisation(app: &mut App, ui: &mut Ui) {
             for (name, color) in crate::theme::ACCENTS {
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::click());
                 let selected = app.accent == color && !app.follow_system;
-                if pal.design == crate::theme::Design::Win10 {
-                    let swatch = Rect::from_center_size(rect.center(), Vec2::splat(25.0));
-                    ui.painter().rect_filled(swatch, 0, color);
-                    if selected {
-                        ui.painter().rect_stroke(
-                            swatch.expand(3.0),
-                            0,
-                            Stroke::new(1.5, pal.text),
-                            StrokeKind::Inside,
-                        );
-                    }
-                } else {
-                    ui.painter().circle_filled(rect.center(), 12.5, color);
-                    if selected {
-                        ui.painter()
-                            .circle_stroke(rect.center(), 15.5, Stroke::new(2.0, pal.text));
-                    }
+                ui.painter().circle_filled(rect.center(), 12.5, color);
+                if selected {
+                    ui.painter()
+                        .circle_stroke(rect.center(), 15.5, Stroke::new(2.0, pal.text));
                 }
                 let resp = resp
                     .on_hover_cursor(CursorIcon::PointingHand)
@@ -234,15 +131,7 @@ pub fn personalisation(app: &mut App, ui: &mut Ui) {
                 app.accent = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
             }
             let (dot, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-            if pal.design == crate::theme::Design::Win10 {
-                ui.painter().rect_filled(
-                    Rect::from_center_size(dot.center(), Vec2::splat(12.0)),
-                    0,
-                    app.accent,
-                );
-            } else {
-                ui.painter().circle_filled(dot.center(), 6.0, app.accent);
-            }
+            ui.painter().circle_filled(dot.center(), 6.0, app.accent);
             ui.label(
                 egui::RichText::new("Custom")
                     .font(regular(12.0))

@@ -3,6 +3,14 @@
 Newest first. The app shows the first 4 releases in What's new
 (`src/whats_new.rs` reads this file when the app is built).
 
+## v0.6.0 — 2026-12-28
+
+- New: Software updates holds every update in one place: Security, Ubuntu, Apps and Firmware. Check for updates looks for all of them.
+- New: Each group has its own Update button, and Install updates installs security, Ubuntu and app updates together. Firmware stays separate, because the PC must not lose power while it installs.
+- Removed: The Windows 10 interface. Settings has one design now, Windows 11. If you used Windows 10, the app opens in Windows 11 and keeps all your settings.
+- Improved: The window background has about half the colour tint it had with Lumina Glass and Glow, in light and dark mode.
+- Improved: The title bar and Personalisation are simpler, without the Win 10 and Win 11 switch.
+
 ## v0.5.74 — 2026-12-27
 
 - New: A pop-up tells you when a new version is out and installs it when you press Update. You can skip a version, or turn the daily check off in Privacy.

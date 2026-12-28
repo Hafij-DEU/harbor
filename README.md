@@ -47,7 +47,7 @@ Each app is a separate package with its own version. Release tags are `files-vâ€
 </tr>
 <tr>
 <td><a href="docs/taskmgr.md"><img src="docs/taskmgr-sweep-light.png" alt="Reefora Tasks Memory Sweep"></a><br><sub><b>Tasks</b>: Memory Sweep</sub></td>
-<td><a href="settings/README.md"><img src="settings/assets/screenshot.png" alt="Reefora Settings"></a><br><sub><b>Settings</b>: System page</sub></td>
+<td><a href="settings/README.md"><img src="settings/assets/screenshot.png" alt="Reefora Settings"></a><br><sub><b>Settings</b>: Software updates</sub></td>
 </tr>
 <tr>
 <td><a href="docs/taskmgr.md#performance"><img src="docs/taskmgr-performance-cpu.png" alt="Reefora Tasks CPU graph"></a><br><sub><b>Tasks</b>: Performance â€º CPU</sub></td>

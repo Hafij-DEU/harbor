@@ -1,10 +1,11 @@
-//! Windows Update style page: apt, snap and flatpak updates.
+//! Windows Update style page: security, Ubuntu, app and firmware
+//! updates in one place, each group with its own button.
 
 use eframe::egui::{self, Sense, Ui, Vec2};
 
-use crate::app::App;
+use crate::app::{App, Detail, Page, View};
 use crate::icons::Icon;
-use crate::system::{self};
+use crate::system::{self, UpdateGroup};
 use crate::theme::{regular, semibold, Palette};
 use crate::widgets::{self, Right, ROW_PAD};
 
@@ -61,29 +62,25 @@ pub fn updates(app: &mut App, ui: &mut Ui) {
             ui.horizontal(|ui| {
                 ui.add_space(ROW_PAD);
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if app.updates_loading {
+                if app.updates_checking() {
                     ui.spinner();
                     ui.label(
-                        egui::RichText::new("Checking apt, snap and Flatpak for updates…")
+                        egui::RichText::new("Checking security, Ubuntu, apps and firmware…")
                             .font(regular(12.5))
                             .color(pal.text_faint),
                     );
                 } else {
-                    let has_updates = app
-                        .info
-                        .updates
-                        .as_ref()
-                        .map(|list| !list.is_empty())
-                        .unwrap_or(false);
+                    let has_updates =
+                        app.updates_together() > 0 && !app.package_job_running();
                     if has_updates
                         && widgets::button(ui, &pal, pal.accent, "Install updates", None).clicked()
                     {
-                        app.open_install_updates();
+                        app.open_install_updates(None);
                     }
                     if widgets::ghost_button(ui, &pal, "Check for updates", Some(Icon::Update))
                         .clicked()
                     {
-                        app.check_updates();
+                        app.check_updates_now();
                     }
                     if widgets::ghost_button(ui, &pal, "Refresh lists", Some(Icon::Globe)).clicked()
                     {
@@ -157,44 +154,13 @@ pub fn updates(app: &mut App, ui: &mut Ui) {
         });
     }
 
-    if let Some(packages) = &app.info.updates {
-        spacer(ui, 16.0);
-        widgets::section_label(ui, &pal, "Available updates");
-        let packages = packages.clone();
-        widgets::card(ui, &pal, |ui| {
-            if packages.is_empty() {
-                widgets::empty_note(ui, &pal, "Everything is up to date.");
-            }
-            for (index, package) in packages.iter().take(14).enumerate() {
-                if index > 0 {
-                    widgets::divider(ui, &pal);
-                }
-                let kind = match package.source.as_str() {
-                    "snap" => "Snap app",
-                    "flatpak" => "Flatpak app",
-                    _ => "Ubuntu package",
-                };
-                let subtitle = match (package.old.is_empty(), package.new.is_empty()) {
-                    (false, _) => format!(
-                        "{kind} · {} installed · {} available",
-                        package.old, package.new
-                    ),
-                    (true, false) => format!("{kind} · {} available", package.new),
-                    (true, true) => format!("{kind} · update available"),
-                };
-                widgets::info_row(ui, &pal, &package.name, &subtitle, Right::None);
-            }
-        });
-        if packages.len() > 14 {
-            note(
-                ui,
-                &pal,
-                &format!("…and {} more packages.", packages.len() - 14),
-            );
-        }
+    spacer(ui, 16.0);
+    hub_job_panel(app, ui);
+    for group in UpdateGroup::ALL {
+        update_group(app, ui, group);
+        spacer(ui, 14.0);
     }
 
-    spacer(ui, 16.0);
     widgets::section_label(ui, &pal, "Update policy");
     widgets::card(ui, &pal, |ui| {
         widgets::info_row(ui, &pal, "Release", &app.info.os_pretty, Right::None);
@@ -205,7 +171,7 @@ pub fn updates(app: &mut App, ui: &mut Ui) {
             ui,
             &pal,
             "Source",
-            "Ubuntu archive through apt, plus GitHub releases through the integrated app catalogue",
+            "Ubuntu archive (apt), Snap, Flatpak, GitHub releases (Reefora Hub) and LVFS firmware",
             Right::None,
         );
         if let Some(on) = app.info.automatic_updates {
@@ -230,8 +196,134 @@ pub fn updates(app: &mut App, ui: &mut Ui) {
     note(
         ui,
         &pal,
-        "Installing uses pkexec and apt-get upgrade with one administrator prompt. Application updates are above on the Apps page.",
+        "Install updates installs security, Ubuntu and app updates together. Firmware is separate, because the PC must not lose power while it installs.",
     );
+}
+
+/// One group of updates: a heading row with its own Update button, then what
+/// is waiting. On Software updates, and the apps also on Apps › Updates.
+pub(crate) fn update_group(app: &mut App, ui: &mut Ui, group: UpdateGroup) {
+    const SHOWN: usize = 8;
+    let pal = app.pal();
+    let count = app.group_count(group);
+    let apps = group == UpdateGroup::Apps;
+    let firmware = group == UpdateGroup::Firmware;
+    let hub_error = app.hub.error.clone().filter(|_| apps && crate::hub::available());
+    let subtitle = if app.updates_loading || (apps && app.hub.loading) {
+        "Checking…".to_owned()
+    } else if firmware && !system::command_exists("fwupdmgr") {
+        "fwupd is not installed (sudo apt install fwupd)".to_owned()
+    } else if count > 0 {
+        format!("{count} available")
+    } else if app.info.updates.is_none() {
+        "Not checked yet".to_owned()
+    } else if hub_error.is_some() {
+        "Reefora Hub could not be checked".to_owned()
+    } else {
+        "Up to date".to_owned()
+    };
+    let icon = match group {
+        UpdateGroup::Security => Icon::Shield,
+        UpdateGroup::Ubuntu => Icon::Update,
+        UpdateGroup::Apps => Icon::Apps,
+        UpdateGroup::Firmware => Icon::System,
+    };
+    let idle = !app.package_job_running();
+    let mut actions: Vec<(&str, bool)> = Vec::new();
+    if firmware {
+        actions.push(("Details", false));
+    }
+    if count > 0 && idle {
+        actions.push(("Update", true));
+    }
+
+    let packages: Vec<_> = app.group_updates(group).cloned().collect();
+    let hub_apps: Vec<_> = if apps {
+        app.app_updates().cloned().collect()
+    } else {
+        Vec::new()
+    };
+    let mut heading = None;
+    let mut one = None;
+    widgets::card(ui, &pal, |ui| {
+        heading = hub_row(ui, &pal, icon, None, group.label(), &subtitle, &actions)
+            .map(|index| actions[index].0);
+        for item in &hub_apps {
+            widgets::divider(ui, &pal);
+            let texture = item
+                .icon
+                .as_deref()
+                .and_then(|path| app.app_icon(ui.ctx(), path));
+            let subtitle = format!(
+                "{} installed · {} available{}",
+                item.installed_label(),
+                item.latest,
+                hub_note(item)
+            );
+            let actions: &[(&str, bool)] = if idle { &[("Update", true)] } else { &[] };
+            if hub_row(
+                ui,
+                &pal,
+                Icon::Apps,
+                texture.as_ref(),
+                &item.name,
+                &subtitle,
+                actions,
+            )
+            .is_some()
+            {
+                one = Some(item.id.clone());
+            }
+        }
+        for package in packages.iter().take(SHOWN) {
+            widgets::divider(ui, &pal);
+            let kind = match package.source.as_str() {
+                "snap" => "Snap · ",
+                "flatpak" => "Flatpak · ",
+                _ => "",
+            };
+            let versions = match (package.old.is_empty(), package.new.is_empty()) {
+                (false, _) => format!("{} installed · {} available", package.old, package.new),
+                (true, false) => format!("{} available", package.new),
+                (true, true) => "Update available".to_owned(),
+            };
+            widgets::info_row(
+                ui,
+                &pal,
+                &package.name,
+                &format!("{kind}{versions}"),
+                Right::None,
+            );
+        }
+    });
+    if packages.len() > SHOWN {
+        note(ui, &pal, &format!("…and {} more.", packages.len() - SHOWN));
+    }
+    if let Some(error) = hub_error {
+        note(ui, &pal, &error);
+    }
+    let failed = app
+        .hub
+        .apps
+        .iter()
+        .filter(|a| a.installed.is_some() && a.error.is_some())
+        .count();
+    if apps && failed > 0 {
+        note(
+            ui,
+            &pal,
+            &format!("Installed applications that could not be checked: {failed}. Try again later."),
+        );
+    }
+
+    match heading {
+        Some("Update") => app.open_install_updates(Some(group)),
+        Some(_) => app.go(View::Detail(Page::Privacy, Detail::Security(1))),
+        None => {}
+    }
+    if let Some(id) = one {
+        app.hub_act(crate::hub::Action::Update, &id);
+    }
 }
 
 /// The running or last finished update job, drawn App Hub-style inside the

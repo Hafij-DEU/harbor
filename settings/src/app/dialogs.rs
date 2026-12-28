@@ -852,9 +852,10 @@ impl App {
         }
         if accepted && !dialog.busy {
             match &dialog.kind {
-                ConfirmKind::InstallUpdates => {
+                ConfirmKind::InstallUpdates(group) => {
+                    let group = *group;
                     self.confirm = None;
-                    self.run_install_updates();
+                    self.run_install_updates(group);
                 }
                 ConfirmKind::Uninstall { id, name } => {
                     let id = id.clone();

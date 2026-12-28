@@ -1,4 +1,4 @@
-//! Light/dark, accent, wallpaper, glass effect and Harbor's own saved design.
+//! Light/dark, accent, wallpaper, glass effect and this app's own look.
 
 use std::fs;
 use std::path::PathBuf;
@@ -93,8 +93,9 @@ pub fn appearance() -> Appearance {
     }
 }
 
-/// Where the chosen interface design is remembered between launches.
-pub(crate) fn design_path() -> Option<std::path::PathBuf> {
+/// `~/.config/reefora-settings/<name>`: what this app remembers between
+/// launches.
+pub(crate) fn settings_path(name: &str) -> Option<std::path::PathBuf> {
     let base = std::env::var("XDG_CONFIG_HOME")
         .ok()
         .filter(|v| !v.is_empty())
@@ -104,12 +105,12 @@ pub(crate) fn design_path() -> Option<std::path::PathBuf> {
                 .ok()
                 .map(|h| std::path::PathBuf::from(h).join(".config"))
         })?;
-    Some(base.join("reefora-settings").join("ui"))
+    Some(base.join("reefora-settings").join(name))
 }
 
 /// `~/.config/harbor/<name>`: settings shared by every Harbor app.
 pub(crate) fn harbor_path(name: &str) -> Option<PathBuf> {
-    design_path().and_then(|p| p.parent()?.parent().map(|c| c.join("harbor").join(name)))
+    settings_path(name).and_then(|p| p.parent()?.parent().map(|c| c.join("harbor").join(name)))
 }
 
 /// Write a shared config file atomically (temp file + rename), so the Python
@@ -257,7 +258,7 @@ pub fn scope_glass(scope: GlassScope) -> Option<crate::theme::Glass> {
     let mut text = harbor_path(scope.file()).and_then(|p| fs::read_to_string(p).ok());
     if text.is_none() && scope == GlassScope::Settings {
         // 0.5.18 previews kept this app's choice next to its design file.
-        text = design_path().and_then(|p| fs::read_to_string(p.with_file_name("glass")).ok());
+        text = settings_path("glass").and_then(|p| fs::read_to_string(p).ok());
     }
     let text = text.as_deref().map(str::trim)?;
     if ["", "global", "harbor"]
@@ -389,35 +390,10 @@ pub fn glass_window() -> bool {
         && crate::desktop::fusion_blurs_windows()
 }
 
-/// Whether the Windows 10 home cards list their pages. On unless turned off;
-/// `REEFORA_SETTINGS_HOME_LINKS=0|1` overrides it for screenshot runs.
-pub fn saved_home_links() -> bool {
-    if let Ok(value) = std::env::var("REEFORA_SETTINGS_HOME_LINKS") {
-        return value != "0";
-    }
-    design_path()
-        .and_then(|p| fs::read_to_string(p.with_file_name("home-links")).ok())
-        .map(|text| text.trim() != "off")
-        .unwrap_or(true)
-}
-
-pub fn save_home_links(on: bool) {
-    if std::env::var("REEFORA_SETTINGS_HOME_LINKS").is_ok() {
-        return;
-    }
-    let Some(path) = design_path().map(|p| p.with_file_name("home-links")) else {
-        return;
-    };
-    if let Some(dir) = path.parent() {
-        let _ = fs::create_dir_all(dir);
-    }
-    let _ = fs::write(path, if on { "on" } else { "off" });
-}
-
 /// Recently accessed pages, newest first, one `View::key` per line.
 pub fn saved_recent() -> Vec<crate::app::View> {
-    design_path()
-        .and_then(|p| fs::read_to_string(p.with_file_name("recent")).ok())
+    settings_path("recent")
+        .and_then(|p| fs::read_to_string(p).ok())
         .map(|text| {
             text.lines()
                 .filter_map(crate::app::View::from_key)
@@ -430,7 +406,7 @@ pub fn save_recent(views: &[crate::app::View]) {
     if std::env::var("REEFORA_SETTINGS_VIEW").is_ok() {
         return; // screenshot and test runs leave the list alone
     }
-    let Some(path) = design_path().map(|p| p.with_file_name("recent")) else {
+    let Some(path) = settings_path("recent") else {
         return;
     };
     if let Some(dir) = path.parent() {
@@ -453,8 +429,8 @@ pub fn saved_look() -> crate::theme::Look {
     {
         return look;
     }
-    design_path()
-        .and_then(|p| fs::read_to_string(p.with_file_name("look")).ok())
+    settings_path("look")
+        .and_then(|p| fs::read_to_string(p).ok())
         .and_then(|text| crate::theme::Look::from_key(&text))
         .unwrap_or_default()
 }
@@ -463,38 +439,13 @@ pub fn save_look(look: crate::theme::Look) {
     if std::env::var("REEFORA_SETTINGS_LOOK").is_ok() {
         return;
     }
-    let Some(path) = design_path().map(|p| p.with_file_name("look")) else {
+    let Some(path) = settings_path("look") else {
         return;
     };
     if let Some(dir) = path.parent() {
         let _ = fs::create_dir_all(dir);
     }
     let _ = fs::write(path, look.key());
-}
-
-/// The interface design chosen in Personalisation. `REEFORA_SETTINGS_UI`
-/// overrides the saved choice (used by the screenshot and test runs).
-pub fn saved_design() -> Option<crate::theme::Design> {
-    if let Ok(value) = std::env::var("REEFORA_SETTINGS_UI") {
-        if let Some(design) = crate::theme::Design::from_key(&value) {
-            return Some(design);
-        }
-    }
-    let text = fs::read_to_string(design_path()?).ok()?;
-    crate::theme::Design::from_key(&text)
-}
-
-/// Remember the interface design. The environment override is a test hook, so
-/// it is deliberately not written back.
-pub fn save_design(design: crate::theme::Design) {
-    if std::env::var("REEFORA_SETTINGS_UI").is_ok() {
-        return;
-    }
-    let Some(path) = design_path() else { return };
-    if let Some(dir) = path.parent() {
-        let _ = fs::create_dir_all(dir);
-    }
-    let _ = fs::write(path, design.key());
 }
 
 pub fn set_color_scheme(mode: Mode) -> bool {

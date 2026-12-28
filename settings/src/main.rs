@@ -1,4 +1,4 @@
-//! Reefora Settings: a Windows 11 / Windows 10 style Settings app for Ubuntu.
+//! Reefora Settings: a Windows 11 style Settings app for Ubuntu.
 //!
 //! Code map (each folder's `mod.rs` explains its own files):
 //! | Module | What lives there |
@@ -51,35 +51,12 @@ fn main() -> eframe::Result<()> {
     }
     let _ = START.set(std::time::Instant::now());
     native::former_names::adopt();
-    // `--ui win10` opens the Windows 10 interface (in the open window when
-    // there is one) and remembers it, like the switch in the title bar.
-    let mut asked = instance::Request {
-        design: None,
+    let asked = instance::Request {
         view: std::env::var("REEFORA_SETTINGS_VIEW").ok(),
     };
-    let mut args = std::env::args().skip(1);
-    while let Some(arg) = args.next() {
-        let value = if let Some(value) = arg.strip_prefix("--ui=") {
-            Some(value.to_owned())
-        } else if arg == "--ui" {
-            args.next()
-        } else {
-            None
-        };
-        if let Some(value) = value {
-            match value.as_str() {
-                "win10" | "10" => asked.design = Some(theme::Design::Win10),
-                "win11" | "11" => asked.design = Some(theme::Design::Win11),
-                other => {
-                    eprintln!("unknown interface '{other}' (use win10 or win11)");
-                    return Ok(());
-                }
-            }
-        }
-    }
     // Diagnostic: list every pending update (apt, snap, Flatpak) and exit.
     if std::env::var("REEFORA_SETTINGS_UPDATES").is_ok() {
-        for u in system::check_updates() {
+        for u in system::check_updates(false) {
             println!("{:8} {:40} {} -> {}", u.source, u.name, u.old, u.new);
         }
         return Ok(());
@@ -141,7 +118,7 @@ fn main() -> eframe::Result<()> {
     }
     // Diagnostic: read-only check of the pending upgrade list.
     if std::env::var("REEFORA_SETTINGS_UPDATES").is_ok() {
-        let updates = system::check_updates();
+        let updates = system::check_updates(false);
         println!(
             "{} pending update(s), phased={}",
             updates.len(),
@@ -595,22 +572,15 @@ fn main() -> eframe::Result<()> {
             .unwrap_or(default)
     };
     // Only one Settings runs at a time. Screenshot runs stay apart from the
-    // user's window and from the saved interface.
+    // user's window.
     let primary = if std::env::var("REEFORA_SETTINGS_SCREENSHOT").is_ok() {
-        if let Some(design) = asked.design {
-            std::env::set_var("REEFORA_SETTINGS_UI", design.key());
-        }
         None
     } else {
-        let primary = match instance::claim(&asked) {
+        match instance::claim(&asked) {
             instance::Claim::First(primary) => Some(primary),
             instance::Claim::AlreadyOpen => return Ok(()),
             instance::Claim::Unavailable => None,
-        };
-        if let Some(design) = asked.design {
-            system::save_design(design);
         }
-        primary
     };
     // The window is always clear: Settings draws its own rounded body.
     let options = eframe::NativeOptions {

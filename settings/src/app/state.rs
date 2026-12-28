@@ -73,7 +73,8 @@ pub struct CleanerState {
 }
 
 pub enum ConfirmKind {
-    InstallUpdates,
+    /// One group of Software updates, or all but firmware.
+    InstallUpdates(Option<crate::system::UpdateGroup>),
     Uninstall { id: String, name: String },
     RemoveSysApp { app: inventory::SysApp },
     ForgetWifi,

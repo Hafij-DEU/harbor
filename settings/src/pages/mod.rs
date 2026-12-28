@@ -9,7 +9,6 @@ mod bluetooth;
 mod compatibility;
 mod default_apps;
 mod display;
-mod home;
 mod keyboard;
 mod network;
 mod notifications;
@@ -17,6 +16,7 @@ mod personalisation;
 mod pointer;
 mod power;
 mod privacy;
+mod recent;
 mod search;
 mod sound;
 mod storage;
@@ -42,7 +42,6 @@ pub use bluetooth::*;
 pub use compatibility::*;
 pub use default_apps::*;
 pub use display::*;
-pub use home::*;
 pub use keyboard::*;
 pub use network::*;
 pub use notifications::*;
@@ -50,6 +49,7 @@ pub use personalisation::*;
 pub use pointer::*;
 pub use power::*;
 pub use privacy::*;
+pub use recent::*;
 pub use search::*;
 pub use sound::*;
 pub use storage::*;
@@ -251,38 +251,52 @@ pub(crate) fn range_row(
 }
 
 fn update_subtitle(app: &App) -> String {
-    if app.updates_loading {
-        "Checking for updates…".to_owned()
-    } else {
-        match &app.info.updates {
-            Some(list) if list.is_empty() => "You're up to date".to_owned(),
-            Some(list) => format!("{} updates available", list.len()),
-            None => "Not checked yet".to_owned(),
-        }
+    if app.updates_checking() {
+        return "Checking for updates…".to_owned();
+    }
+    match app.updates_count() {
+        Some(0) => "You're up to date".to_owned(),
+        Some(1) => "1 update available".to_owned(),
+        Some(n) => format!("{n} updates available"),
+        None => "Not checked yet".to_owned(),
     }
 }
 
 fn update_status(app: &App) -> (String, String) {
-    if app.updates_loading {
-        return (
+    let (title, subtitle) = if app.updates_checking() {
+        (
             "Checking for updates…".to_owned(),
-            "Reading the package index with apt.".to_owned(),
-        );
-    }
-    match &app.info.updates {
-        Some(list) if list.is_empty() => (
-            "You're up to date".to_owned(),
-            "No package updates are waiting.".to_owned(),
-        ),
-        Some(list) => (
-            format!("{} updates are available", list.len()),
-            "Install them here with one administrator prompt.".to_owned(),
-        ),
-        None => (
-            "Updates haven't been checked yet".to_owned(),
-            "Run a check to compare installed packages with the archive.".to_owned(),
-        ),
-    }
+            "Looking for security, Ubuntu, app and firmware updates.",
+        )
+    } else {
+        match app.updates_count() {
+            Some(0) if app.hub.error.is_some() && crate::hub::available() => (
+                "The system is up to date".to_owned(),
+                "Updates from Reefora Hub could not be checked.",
+            ),
+            Some(0) => (
+                "You're up to date".to_owned(),
+                "No security, Ubuntu, app or firmware updates are waiting.",
+            ),
+            Some(n) => (
+                if n == 1 {
+                    "1 update is available".to_owned()
+                } else {
+                    format!("{n} updates are available")
+                },
+                if app.group_count(crate::system::UpdateGroup::Firmware) > 0 {
+                    "Install updates covers security, Ubuntu and apps. Firmware installs on its own."
+                } else {
+                    "Install them all at once, or one group at a time below."
+                },
+            ),
+            None => (
+                "Updates haven't been checked yet".to_owned(),
+                "Run a check to look for security, Ubuntu, app and firmware updates.",
+            ),
+        }
+    };
+    (title, subtitle.to_owned())
 }
 
 pub fn reload(app: &mut App, _ui: &mut Ui) {

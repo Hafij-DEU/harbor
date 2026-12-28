@@ -49,12 +49,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("hs-adopt-{}", std::process::id()));
         let (old, new) = (dir.join("old"), dir.join("new"));
         std::fs::create_dir_all(&old).unwrap();
-        std::fs::write(old.join("ui"), "win10").unwrap();
+        std::fs::write(old.join("look"), "colourful").unwrap();
         move_folder(&old, &new).unwrap();
         move_folder(&old, &new).unwrap();
         assert!(!new.is_symlink() && old.is_symlink());
         for folder in [&old, &new] {
-            assert_eq!(std::fs::read_to_string(folder.join("ui")).unwrap(), "win10");
+            assert_eq!(std::fs::read_to_string(folder.join("look")).unwrap(), "colourful");
         }
         // Both there: nothing is touched.
         let other = dir.join("other");

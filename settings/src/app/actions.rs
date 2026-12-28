@@ -393,7 +393,20 @@ The network will not reconnect automatically."
         });
     }
 
+    /// Look for all updates: security, Ubuntu, apps and firmware.
     pub fn check_updates(&mut self) {
+        self.look_for_updates(false);
+    }
+
+    /// The button: also downloads a fresh firmware list.
+    pub fn check_updates_now(&mut self) {
+        self.look_for_updates(true);
+    }
+
+    fn look_for_updates(&mut self, refresh_firmware: bool) {
+        if crate::hub::available() {
+            self.hub_refresh();
+        }
         if self.updates_loading {
             return;
         }
@@ -401,7 +414,7 @@ The network will not reconnect automatically."
         let (tx, rx) = mpsc::channel();
         self.updates_rx = Some(rx);
         std::thread::spawn(move || {
-            let _ = tx.send(system::check_updates());
+            let _ = tx.send(system::check_updates(refresh_firmware));
         });
     }
 
@@ -484,31 +497,11 @@ The network will not reconnect automatically."
         self.notify(format!("{} colours applied", look.label()));
     }
 
-    pub fn set_home_links(&mut self, on: bool) {
-        self.home_links = on;
-        system::save_home_links(on);
-    }
-
-    /// Switch the interface design. Only the presentation changes: every
-    /// setting, page and background job is shared by both designs.
-    pub fn set_design(&mut self, design: crate::theme::Design) {
-        if self.design == design {
-            return;
-        }
-        self.design = design;
-        system::save_design(design);
-        self.view = view_in(self.view, design);
-        self.notify(format!("{} interface applied", design.label()));
-    }
-
     /// A second launch: show what it asked for in this window.
     pub(crate) fn open_request(&mut self, ctx: &Context, request: crate::instance::Request) {
-        if let Some(design) = request.design {
-            self.set_design(design);
-        }
         if let Some(view) = request
             .view
-            .and_then(|name| super::named_view(&name, self.design))
+            .and_then(|name| super::named_view(&name))
         {
             self.search.clear();
             self.view = view;
@@ -519,34 +512,6 @@ The network will not reconnect automatically."
         ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
             egui::UserAttentionType::Informational,
         ));
-    }
-}
-
-/// The same place in the other interface: the open page stays. The two start
-/// screens match each other (Windows 10's tiles, Windows 11's System page).
-fn view_in(view: View, design: crate::theme::Design) -> View {
-    match (design, view) {
-        (crate::theme::Design::Win10, View::Page(Page::System)) => View::Home,
-        (crate::theme::Design::Win11, View::Home) => View::Page(Page::System),
-        _ => view,
-    }
-}
-
-#[cfg(test)]
-mod design_tests {
-    use super::*;
-    use crate::theme::Design;
-
-    #[test]
-    fn switching_the_interface_keeps_the_place() {
-        for view in [
-            View::Home,
-            View::Page(Page::Network),
-            View::Detail(Page::System, Detail::Display),
-        ] {
-            let there = view_in(view, Design::Win11);
-            assert_eq!(view_in(there, Design::Win10), view);
-        }
     }
 }
 

@@ -83,10 +83,9 @@ Conflicts: win11-settings
 Replaces: win11-settings
 Depends: libfontconfig1, libgl1, libegl1, libwayland-client0, libx11-6, libxkbcommon0, dconf-cli, libglib2.0-bin
 Recommends: python3, network-manager, bluez, power-profiles-daemon, systemd-timesyncd, unattended-upgrades
-Description: Windows 11 and Windows 10 style Settings for Ubuntu
- A Rust Settings application with switchable Windows 11 and Windows 10
- interfaces, Ubuntu system controls and integrated app management
- (standalone; App Hub catalogue is optional).
+Description: Windows 11 style Settings for Ubuntu
+ A Rust Settings application with a Windows 11 style interface, Ubuntu
+ system controls and integrated app management (standalone; App Hub catalogue is optional).
 EOF
 
 cat > "$STAGE/DEBIAN/postinst" <<'EOF'
